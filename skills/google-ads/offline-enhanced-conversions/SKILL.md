@@ -11,7 +11,7 @@ description: >-
 
 ## Description
 
-This skill connects real outcomes to Google Ads: which leads became customers, and what they were worth. It covers enhanced conversions, CRM imports, the checks that find failed uploads, and the 2026 change that moved new imports to the Data Manager API.
+This skill connects real outcomes to Google Ads: which leads became customers, and what they were worth. It covers enhanced conversions, CRM imports, the checks that find failed uploads, and the 2026 change that moved new imports to the Data Manager API. The agent prepares the specs; the owner does the upload.
 
 ## Use When
 
@@ -78,6 +78,10 @@ assert clean_phone("(555) 010-0199") == "+15550100199"
 
 Never log or commit raw customer details. Send them only where the user has the right to, and pass the consent choice along.
 
+### Who uploads
+
+Uploads contain personal data (hashed or not). In Handoff there is no route through `gads` for uploads. The agent prepares the specification: the field mapping, cleaning and hashing rules above, the conversion action, the time zone and the consent field, and may check them on made-up sample rows. The owner (or the data owner) runs the upload from the CRM, the Data Manager connection or his own script. The agent never reads, opens or uploads real customer lists, and never asks for them to be pasted into a task.
+
 ### Give bidding a better signal
 
 | Stage | Count as | Value |
@@ -110,7 +114,7 @@ SELECT
 FROM offline_conversion_upload_conversion_action_summary
 ```
 
-On v25 and older, the enhanced conversions field is `customer.conversion_tracking_setting.enhanced_conversions_for_leads_enabled`. It was replaced in v26.
+In older API versions the enhanced conversions field is `customer.conversion_tracking_setting.enhanced_conversions_for_leads_enabled`; newer versions replaced it. Use the SDK's default version and check Google's release notes if a field is rejected.
 
 | Problem | Usual cause |
 |---|---|
@@ -131,10 +135,7 @@ On v25 and older, the enhanced conversions field is `customer.conversion_trackin
 
 | Platform | Supported |
 |----------|-----------|
-| Claude Code | ✅ |
-| Cursor | ✅ |
-| Codex | ✅ |
-| Gemini | ✅ |
+| Handoff agents (Claude) | Yes |
 
 ## Related Skills
 

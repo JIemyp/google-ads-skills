@@ -21,10 +21,6 @@ This skill writes and repairs Google Ads Scripts, the JavaScript that runs insid
 
 ## Implementation
 
-### Look for one first
-
-[google-ads-scripts](https://github.com/itallstartedwithaidea/google-ads-scripts) has ready-made scripts for budgets, Quality Score, search terms, Performance Max, alerts and manager accounts, plus a folder of community scripts with their authors credited.
-
 ### Starting point
 
 ```javascript
@@ -96,12 +92,21 @@ function main() {
 | Logic, several reports, Sheets output | Script |
 | Your own app, large accounts, or a CRM connection | API |
 
+### Scripts that change the account
+
+A script that changes the account (pauses, labels, bids, budgets, negatives) needs a recorded owner decision exactly like `google-ads-write`. The platform's `gads` safety checks do not cover scripts, so the process is the safeguard:
+
+1. Ship it with `REPORT_ONLY: true` (log-only). Run Preview and attach the log: every entity it would change, with ID, current value and new value, and the largest monthly cost.
+2. Raise an owner decision in Handoff with that list and the undo (how to reverse it). Quote the recorded decision.
+3. Only after the decision, set `REPORT_ONLY: false`. A yes to an earlier script or list does not carry over; a changed list needs a new preview and a new decision.
+4. After the first real run, read the result back with `gads query` and report verified or not.
+
 ### Hand it over
 
 1. Say what it reads, what it changes and who it emails.
 2. Put every setting at the top and leave report-only mode on.
 3. Ask the user to press Preview and read the log.
-4. Turn changes on only after they agree with the list.
+4. Turn changes on only after the owner decision above.
 5. Schedule it, and say how to stop it.
 
 ## Best Practices
@@ -115,10 +120,7 @@ function main() {
 
 | Platform | Supported |
 |----------|-----------|
-| Claude Code | ✅ |
-| Cursor | ✅ |
-| Codex | ✅ |
-| Gemini | ✅ |
+| Handoff agents (Claude) | Yes |
 
 ## Related Skills
 

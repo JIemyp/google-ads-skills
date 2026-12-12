@@ -25,7 +25,13 @@ Work through the sections in order. Record the result of every line in the task 
 
 ### 1. Landing page is live
 
-For every final URL, fetch it and record the final status code and the final URL after redirects. Expected: a final 200, no long redirect chain, the page shows the product the ad promises, and it loads on mobile. A 404, a login wall or a different product stops the launch. Check the page text against the ad copy; for message match use `landing-page-audit`.
+For every final URL run, and record the output:
+
+```bash
+curl -sI -L -o /dev/null -w '%{http_code} %{url_effective} %{num_redirects}\n' URL
+```
+
+Expected: `200`, an `url_effective` on the same domain as the ad, and no redirect chain to another domain (few or zero redirects). Some servers answer HEAD badly; if the result looks wrong, repeat with a normal GET before failing the line. The page shows the product the ad promises, and it loads on mobile. A 404, a login wall, a redirect to another domain or a different product stops the launch. The same check applies to final URLs of ads that are already live (a 404 or redirect on a live ad is an audit finding). Check the page text against the ad copy; for message match use `landing-page-audit`.
 
 ### 2. Plan the structure on paper first
 
@@ -56,18 +62,27 @@ Every number in the plan needs evidence (a query with date range, or an owner st
 
 ### 4. Tracking and goals
 
-- The conversion action this campaign will be judged on exists, is enabled and has recent data (`conversion-tracking`).
+- The conversion action this campaign will be judged on exists, is enabled and has recent data (`conversion-tracking`). An action shown as inactive, or with no recent data, is a failed line.
 - The goal is counted as primary only if the owner wants bidding to use it.
 - Smart Bidding needs enough conversions; do not choose a target-based strategy on a new campaign without a documented reason.
 
 ### 5. Build route
 
-- A few changes (up to 25), or small additions to an existing structure: `google-ads-write` (everything created PAUSED).
-- New campaigns, new ad groups, bulk keywords, dozens of RSAs: Editor CSV from `gads editor-csv`, attached to the task for the owner to upload.
+- A few changes (up to 25) of the kinds `gads mutate` supports, or small additions to an existing structure: `google-ads-write` (everything created PAUSED).
+- Bulk keywords, negatives, dozens of RSAs: Editor CSV from `gads editor-csv`, attached to the task for the owner to upload. The CSV does not carry campaign or ad group settings.
+- New campaigns and new ad group settings: manual build steps for the owner, taken from the plan table and required fields above, created paused. Names in the CSV must match the built ones exactly.
 
 ### 6. After creation, before enabling
 
-Read the built structure back with `gads query` and check: status is PAUSED as intended, budget equals the plan, location and language targeting match, ads show no policy problem (not "Disapproved"), the conversion goal is attached, an end date is set if the offer is time-limited. Enabling is a separate approved change through `google-ads-write`.
+Read the built structure back with `gads query` and check: status is PAUSED as intended, budget equals the plan, location and language targeting match, ads are "Eligible" or "Under review" (not "Disapproved", not limited by policy), the conversion goal is attached, an end date is set if the offer is time-limited. Enabling is a separate approved change through `google-ads-write`.
+
+### 7. Health checks on an existing account
+
+Use these when auditing, or before enabling something in an account that already runs:
+
+- Empty ad groups: an enabled ad group with no active ads or no active keywords holds budget and shows nothing. List them with `gads query` and fix or pause them.
+- Final URLs on live ads that return 404 or redirect elsewhere (use the curl line in section 1).
+- Conversion actions that are inactive or have had no recent data.
 
 ## Best Practices
 

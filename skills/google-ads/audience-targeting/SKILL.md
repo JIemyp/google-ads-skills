@@ -171,7 +171,7 @@ function buildConversionAudiences(customerId, existingAudiences) {
 }
 ```
 
-Customer Match and PMax audience signals:
+Customer Match and PMax audience signals. Customer lists are personal data. In Handoff the agent prepares the specification only: the segment definitions, the columns and field mapping, the cleaning and hashing rules (see `offline-enhanced-conversions`, which has the SHA-256 cleaning code), the list name, membership duration and consent requirements. The owner (or the data owner) builds the file and does the upload; there is no route through `gads`. The agent never reads or uploads real customer lists, and the code below is an illustration to run on made-up sample rows only:
 
 ```javascript
 async function setupCustomerMatch(customerId, customerData) {
@@ -254,7 +254,7 @@ The bid adjustments in the code apply to manual bidding only. Smart Bidding igno
 1. Layer audiences in observation mode on Search campaigns before switching to targeting mode
 2. Build remarketing lists with multiple duration windows (7, 14, 30, 90 days) for flexible targeting
 3. Exclude recent converters from prospecting campaigns to prevent wasted spend
-4. Refresh Customer Match lists monthly to maintain high match rates
+4. Refresh Customer Match lists monthly to maintain high match rates (the owner uploads; the agent only prepares the spec)
 5. Use custom intent audiences with competitor URLs and high-intent keywords for prospecting
 6. Set minimum audience size of 1,000 users for Search remarketing and 100 for Display
 7. Apply higher bid adjustments to audiences closer to conversion (cart abandoners > page viewers)
@@ -266,10 +266,7 @@ The bid adjustments in the code apply to manual bidding only. Smart Bidding igno
 
 | Platform | Supported |
 |----------|-----------|
-| Claude Code | ✅ |
-| Cursor | ✅ |
-| Codex | ✅ |
-| Gemini | ✅ |
+| Handoff agents (Claude) | Yes |
 
 ## Related Skills
 
