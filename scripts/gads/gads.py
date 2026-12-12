@@ -242,12 +242,13 @@ def cmd_mutate(args):
     ctx = M.Ctx(client, client.get_service("GoogleAdsService"), cid)
     try:
         if args.execute:
+            print(f"Auth route: {C.pick_route()}")
             ok = M.execute(ctx, args.plan, args.approved_hash)
             return 0 if ok else 2
         if args.approved_hash:
             C.log("--approved-hash only makes sense with --execute")
             return 1
-        M.preview(ctx, args.plan)
+        M.preview(ctx, args.plan, out=lambda t: print(f"Auth route: {C.pick_route()}\n{t}" if t.startswith("Account:") else t))
         return 0
     except C.RefusedError as exc:
         C.log(f"REFUSED: {exc}")
@@ -336,6 +337,10 @@ def main(argv=None):
         args.batch_size = max(1, min(args.batch_size, 20))
     handlers = {"setup": cmd_setup, "check": cmd_check, "query": cmd_query, "keyword-ideas": cmd_keyword_ideas,
                 "keyword-metrics": cmd_keyword_metrics, "mutate": cmd_mutate, "editor-csv": cmd_editor_csv}
+    if args.cmd in ("query", "keyword-ideas", "keyword-metrics", "mutate"):
+        # Header line on stderr (keeps CSV/JSON on stdout clean); `check` prints its own.
+        route = C.pick_route()
+        C.log(f"gads {args.cmd}: auth route = {route}")
     try:
         return handlers[args.cmd](args)
     except C.ConfigError as exc:
