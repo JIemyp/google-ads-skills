@@ -69,7 +69,7 @@ Dynamic Search Ads are due to move to AI Max automatically. Google [delayed that
 
 - Don't edit either side during the test. If something urgent has to change, change both.
 - Avoid sales, holidays and site launches.
-- Leave out the learning weeks and the days still waiting for conversions.
+- Leave out the learning weeks and the immature days (the last N days, N = conversion lag of the purchase action, 7 if unknown).
 
 ### 5. Read it
 

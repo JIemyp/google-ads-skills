@@ -64,7 +64,7 @@ print(cpa_split((1000, 500, 50), (1100, 500, 30)))
 | Impressions fell | Budget, status, policy, targets, then demand |
 | CPC rose, impression share fell | Auction: competitors or ad quality |
 | Everything fell together on one day | An account change, a billing stop or an outage |
-| Only the last few days look bad | Conversions that haven't arrived yet |
+| Only the last N days look bad (N = conversion lag of the purchase action, 7 if unknown) | Conversions that haven't arrived yet |
 
 ### 3. Check causes in this order
 

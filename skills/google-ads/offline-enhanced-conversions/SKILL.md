@@ -86,11 +86,11 @@ Uploads contain personal data (hashed or not). In Handoff there is no route thro
 
 | Stage | Count as | Value |
 |---|---|---|
-| Form sent | Secondary once later stages have enough volume | Small |
-| Qualified lead | Primary while sales are few | Customer value x share of qualified leads that buy |
-| Sale | Primary when there are enough of them | Actual amount |
+| Form sent | Secondary | Small |
+| Qualified lead | Secondary | Customer value x share of qualified leads that buy |
+| Sale | The purchase is the one primary conversion for an e-commerce store like Greespi (owner decision); offline sale imports that are the same purchase are not a second primary | Actual amount |
 
-Don't make two stages of the same lead primary with full value each. That counts one customer twice.
+One primary conversion only: the purchase. Leads, qualified leads, form sends and add-to-cart stay secondary and never drive bidding. Don't make two stages of the same lead, or two purchase actions that count the same order, primary: that is double counting (one customer or one order counted twice).
 
 ### Check it's working
 

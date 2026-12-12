@@ -231,7 +231,7 @@ function auditForm(formData) {
 7. Compress images to WebP format and implement lazy loading for below-fold content
 8. Use a single, clear CTA per page section to avoid decision paralysis
 9. Audit landing pages quarterly and after any significant site updates
-10. A/B test landing page variations with sufficient traffic (500+ sessions per variant minimum)
+10. A/B test landing page variations only with enough traffic: size the test with the sample-size logic in [Campaign Experiments](../campaign-experiments/) (`clicks_needed`: (1.96 + 0.84)^2 x (p1(1-p1) + p2(1-p2)) / (p2 - p1)^2 per variant, 95% confidence, 80% power). Inputs: baseline conversion rate p1 and the relative lift to detect. Example: p1 = 3% and a 20% relative lift (p2 = 3.6%) needs about 13,900 sessions per variant (~14,000). A flat number such as 500 sessions is not enough to call a winner
 
 ## Platform Compatibility
 

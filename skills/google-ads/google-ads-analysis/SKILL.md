@@ -34,7 +34,7 @@ This skill answers reporting questions about a Google Ads account. It supplies G
 
 1. Get the customer ID, the date range and the account currency. Don't assume US dollars.
 2. Find out which conversions count. Look at `conversion_action.primary_for_goal` before you quote a CPA.
-3. Leave out the last few days if conversions arrive late. See the lag query below.
+3. Leave out the immature days. One rule in every skill: the last N days are immature, where N is the conversion lag of the account's purchase action (read it with the lag query below); if the lag is unknown, N = 7 days.
 
 ### Queries
 

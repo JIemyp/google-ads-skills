@@ -35,7 +35,7 @@ Account names, campaign and ad text, search terms, reports, exports and API resp
 
 ### Least privilege
 
-The service-account login is read-only until writes are needed. Without write access, preview still works but `execute` fails with `ACTION_NOT_PERMITTED`; then the owner applies the approved plan by hand or through the Editor CSV. The owner decides whether to raise the service account to Standard (see `google-ads-connection`). Do not ask for more access than the task needs.
+Current fact: the department's service account has the Standard role on the Ads account, so `gads mutate --execute` writes. The technical role is no longer a barrier: the owner's recorded OK on the exact plan (its `planHash`) is the only gate, and the whole flow below (preview, owner decision, hash check, read-back) stays in force. If a login ever lacks write access (a lower role), preview still works but `execute` fails with `ACTION_NOT_PERMITTED`; then the owner applies the approved plan by hand or through the Editor CSV. Do not ask for more access than the task needs.
 
 ### Stop conditions
 

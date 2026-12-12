@@ -3,7 +3,7 @@ name: budget-optimization
 description: >-
   Use when the user asks where to spend more or less in Google Ads, how to move budget between
   campaigns, why campaigns are limited by budget, how to pace a monthly budget, or whether to use
-  shared budgets. For bid strategies and targets use bidding-strategy.
+  shared budgets (not used here). For bid strategies and targets use bidding-strategy.
 ---
 
 # Budget Optimization
@@ -14,14 +14,14 @@ The Budget Optimization skill applies AI-driven forecasting and portfolio theory
 
 The optimization engine ingests historical performance data, seasonality patterns, competitive dynamics, and conversion lag curves to build predictive models for each campaign's response to budget changes. It identifies campaigns that are impression-share-limited (underfunded relative to demand), campaigns with diminishing returns (overfunded past the efficient frontier), and campaigns where budget shifts would yield measurable incremental conversions.
 
-Portfolio bidding strategies are a key lever. The skill evaluates whether campaigns should use individual or shared budgets, whether portfolio bid strategies can aggregate conversion signals across thin-data campaigns, and how seasonal budget adjustments should be timed relative to demand curves. It produces actionable budget reallocation plans with expected impact projections and confidence intervals.
+Portfolio bidding strategies are a key lever. The skill keeps one budget per campaign (shared budgets are not used: changing one moves every campaign on it, and `google-ads-write` refuses them), checks whether portfolio bid strategies can aggregate conversion signals across thin-data campaigns, and times seasonal budget adjustments relative to demand curves, in steps of 10% or less. It produces actionable budget reallocation plans with expected impact projections and confidence intervals.
 
 ## Use When
 
 - User asks to "optimize my budget" or "allocate budget better"
 - User mentions "budget pacing" or "campaigns running out of budget"
 - User wants to know "where to increase spend" or "where to cut budget"
-- User asks about "shared budgets" or "portfolio bidding"
+- User asks about "shared budgets" (answer: not used, see Best Practices) or "portfolio bidding"
 - User mentions "ROAS optimization" or "maximize conversions within budget"
 - User asks about "seasonal budget adjustments" or "budget planning"
 - User wants to "reduce wasted spend" or "improve budget efficiency"
@@ -114,7 +114,7 @@ function buildMarginalReturnCurves(campaignData) {
 }
 
 function portfolioOptimize(campaigns, totalBudget, constraints) {
-  const { minBrandSpend = 0, geoMinimums = {}, maxShift = 0.3 } = constraints;
+  const { minBrandSpend = 0, geoMinimums = {}, maxShift = 0.1 } = constraints;
 
   let remainingBudget = totalBudget;
   const allocations = [];
@@ -172,12 +172,12 @@ function planSeasonalAdjustments(campaignData, forecastWindow = 90) {
 
 1. Never optimize budgets without first verifying conversion tracking accuracy
 2. Use a 90-day lookback minimum to capture enough data for reliable marginal return curves
-3. Limit budget shifts to 20-30% per adjustment period to avoid algorithmic disruption
+3. Limit each budget step to 10% of the daily budget or less (the same limit as audit check F3), then wait 2 weeks plus the conversion lag before the next step. State the monthly maximum effect of every step (daily difference x 30.4) in the plan
 4. Set minimum spend constraints for brand campaigns regardless of ROAS ranking
-5. Pre-load budgets 5-7 days before seasonal peaks to allow smart bidding to adjust
+5. Start raising budgets 5-7 days before seasonal peaks to allow smart bidding to adjust, in steps of 10% or less (a larger historical lift is reached in several steps, or is an owner decision with the monthly maximum stated)
 6. Monitor impression share lost to budget as the primary signal for underfunded campaigns
 7. Consolidate campaigns with under 15 monthly conversions before optimizing budgets
-8. Use shared budgets for campaigns targeting the same funnel stage with similar CPAs
+8. No shared budgets: one budget per campaign, so every change affects only the campaign it names
 9. Account for conversion lag when evaluating recent budget changes
 10. Review portfolio bid strategy performance monthly and adjust target metrics accordingly
 

@@ -59,13 +59,13 @@ Then narrow the choice by conversion volume of the goal being bid on, in the las
 | Manual CPC with 15 or more, profitable | A smart strategy test; set a target only after 2 weeks of data on it |
 | Manual CPC, loss-making | Check keywords, search terms and the offer first |
 
-A target ROAS must not sit below break-even ROAS (1 / contribution margin, see `google-ads-math`), and a target CPA must stay below break-even CPA. A count-based strategy (Maximize conversions) on a campaign with very different order values ignores value; a value-based strategy is a test, never aimed below break-even.
+A target ROAS must not sit below break-even ROAS (1 / contribution margin, never gross margin, see `google-ads-math`), and a target CPA must stay below break-even CPA, unless the owner sets a target above break-even for first purchases (customer-acquisition logic); that target is labelled "owner target, not break-even". A count-based strategy (Maximize conversions) on a campaign with very different order values ignores value; a value-based strategy is a test, never aimed below break-even.
 
 In Search campaigns the targets are now optional settings inside Maximize conversions and Maximize conversion value. In the API they can appear in either place, so read both.
 
 ### 3. Set the first target from what's happening now
 
-Use the last 30 days after removing days that are still waiting for conversions. Start at or slightly looser than the actual CPA or ROAS. Then move about 10% to 20% at a time, and wait at least two weeks plus the conversion lag between moves. A target moved by more than about 20% at once, or a strategy switch, usually restarts learning. Those are working habits, not Google limits.
+Use the last 30 days after removing the immature days (the last N days, N = conversion lag of the purchase action, 7 if unknown). Start at or slightly looser than the actual CPA or ROAS. Then move about 10% to 20% at a time, and wait at least two weeks plus the conversion lag between moves. A target moved by more than about 20% at once, or a strategy switch, usually restarts learning. Those are working habits, not Google limits.
 
 ```python
 def next_target_cpa(actual_cpa, goal_cpa, step=0.15):
@@ -119,7 +119,7 @@ Do not judge a strategy until learning has ended, 2 weeks plus the conversion la
 ## Best Practices
 
 - Leave it alone while it learns. Each big change starts the wait again.
-- Don't judge the last few days. Late conversions make recent CPA look worse than it is.
+- Don't judge the immature days: the last N days, where N is the conversion lag of the purchase action (7 days if unknown). Late conversions make recent CPA look worse than it is.
 - Manual bid adjustments for location, time and most audiences are ignored by Smart Bidding. A device adjustment of -100% still works.
 - If spend falls after tightening a target, the target is too tight for the auction. Loosen it before you rebuild anything.
 - Enhanced CPC has been retired for Search and Display. Ignore advice that recommends it.

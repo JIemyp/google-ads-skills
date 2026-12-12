@@ -71,7 +71,7 @@ print(could_be_chance(1000, 30, 1000, 42))  # 0.15, so it could be chance
 
 - Use contribution margin before ads, never gross margin: (net revenue - cost of goods - shipping and fulfilment - payment fees - returns, discounts and other variable costs) / net revenue. Ask which margin the user has given you. If only gross margin is known, say break-even is understated.
 - Conversion value is what the tag sends. If it includes tax or is recorded before refunds, ROAS is inflated and break-even looks easier to reach than it is. Check that the value basis matches the margin basis, or state the assumption next to the result.
-- Set the target CPA below break-even. At break-even the ads make nothing.
+- Set the target CPA below break-even. At break-even the ads make nothing. The owner may set a target above break-even for first purchases (customer-acquisition logic: the first order may lose money because the customer buys again). Such a target is labelled "owner target, not break-even" wherever it appears, with the break-even figure shown next to it.
 - Extra budget usually costs more per conversion than the spend before it. Show a second case with CPA 20% to 30% higher, and say that range is an assumption.
 - Impression share estimates assume the missed searches would perform like the ones you got. They often don't.
 - Pacing (the `pacing` function above is only a rough check). For a real month-to-date check, work like this:

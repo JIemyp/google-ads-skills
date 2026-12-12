@@ -13,9 +13,9 @@ description: >-
 
 The Ad Copy Generation skill produces high-performance responsive search ad (RSA) copy using AI-driven generation pipelines. It generates headlines (up to 15, max 30 characters each) and descriptions (up to 4, max 90 characters each), optimizing for ad strength, click-through rate, and conversion relevance while adhering to Google Ads editorial policies.
 
-The generation engine applies proven copywriting frameworks including AIDA (Attention, Interest, Desire, Action), PAS (Problem, Agitate, Solve), and benefit-driven messaging. It incorporates dynamic keyword insertion (DKI) syntax where appropriate, manages pin strategies for controlled ad assembly, and generates systematic A/B testing variants. Each ad variant is scored against Google's ad strength criteria before submission.
+The generation engine applies proven copywriting frameworks including AIDA (Attention, Interest, Desire, Action), value-led messaging (Need, Value, How it helps), and benefit-driven messaging. Copy uses positive framing only: no fear, no "agitating" a problem, no urgency or scarcity pressure, and no discount, saving or price comparison as the main hook (company knowledge base rule). Lead with value and the benefit. It incorporates dynamic keyword insertion (DKI) syntax where appropriate, manages pin strategies for controlled ad assembly, and generates systematic A/B testing variants. Each ad variant is scored against Google's ad strength criteria before submission.
 
-Beyond generation, the skill manages the full ad copy lifecycle: competitive ad analysis to identify messaging gaps, performance-based variant pruning, and statistical significance testing for A/B experiments. A winner is only recommended with the evidence shown; any change goes to the owner as a proposal. Copy is checked against account history pulled with the gads CLI. Before any copy is proposed for upload it must pass the company compliance-scan skill if it is available (for example, no disease or medical claims for functional food). Bulk RSA sets go to the owner as a Google Ads Editor CSV (`gads editor-csv`), not through the API.
+Beyond generation, the skill manages the full ad copy lifecycle: competitive ad analysis to identify messaging gaps, performance-based variant pruning, and statistical significance testing for A/B experiments. A winner is only recommended with the evidence shown; any change goes to the owner as a proposal. Copy is checked against account history pulled with the gads CLI. Before any copy is proposed for upload it must pass the company compliance-scan skill (for example, no disease or medical claims for functional food); copy that has not passed is not proposed. Bulk RSA sets go to the owner as a Google Ads Editor CSV (`gads editor-csv`), not through the API.
 
 ## Use When
 
@@ -76,7 +76,7 @@ const MAX_DESCRIPTIONS = 4;
 
 const COPYWRITING_FRAMEWORKS = {
   AIDA: ['attention', 'interest', 'desire', 'action'],
-  PAS: ['problem', 'agitate', 'solve'],
+  VALUE_LED: ['need', 'value', 'how_it_helps'],
   BENEFIT: ['primary_benefit', 'secondary_benefit', 'proof', 'cta']
 };
 
@@ -120,7 +120,7 @@ function generatePinStrategy(headlines, descriptions) {
   return {
     position1: headlines.filter(h => h.type === 'brand' || h.type === 'primary_keyword'),
     position2: headlines.filter(h => h.type === 'benefit' || h.type === 'usp'),
-    position3: headlines.filter(h => h.type === 'cta' || h.type === 'offer'),
+    position3: headlines.filter(h => h.type === 'cta' || h.type === 'value'),
     desc1: descriptions.filter(d => d.type === 'primary'),
     desc2: descriptions.filter(d => d.type === 'supporting')
   };
@@ -177,7 +177,7 @@ function evaluateAdStrength(headlines, descriptions) {
 4. Pin headlines only when brand or compliance requirements demand specific messaging positions
 5. Test at least 3 ad variants per ad group before drawing performance conclusions
 6. Wait for statistical significance (typically 1,000+ impressions) before pausing underperformers
-7. Include numbers, percentages, or specific offers in at least 2-3 headlines
+7. Include numbers or specific facts (for example serving size, format, time per day) in at least 2-3 headlines. A discount or price is never the main hook, and no headline uses fear, urgency or scarcity wording
 8. Mirror landing page language in descriptions to improve ad relevance and Quality Score
 9. Refresh ad copy quarterly to combat ad fatigue and maintain competitive messaging
 10. Use the ad strength indicator as a guide but optimize for conversions as the ultimate metric

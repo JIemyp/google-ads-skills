@@ -25,7 +25,7 @@ The review rules the department head applies before accepting Google Ads work in
 
 1. Every number has its source: the exact query (or export name) and the date range, attached or quoted. A number without one is rejected.
 2. No invented benchmarks. A threshold is either Google's documented rule (with the link), the account's own data, the owner's target, or labelled "rule of thumb". "Industry average" without a source is rejected.
-3. Counts of conversions and money are consistent: micros converted, one currency, the same date range everywhere, immature recent days labelled provisional.
+3. Counts of conversions and money are consistent: micros converted, one currency, the same date range everywhere, immature recent days (the last N days, N = conversion lag of the purchase action, 7 if unknown) labelled provisional.
 4. Findings say what was not checked.
 
 ### Access and quota

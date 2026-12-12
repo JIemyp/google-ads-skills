@@ -12,7 +12,7 @@ description: >-
 
 The Remarketing Strategy skill designs and implements cross-channel remarketing architectures that re-engage users at every stage of the conversion funnel. Remarketing is consistently the highest-ROI tactic in digital advertising because it targets users who have already demonstrated interest. This skill transforms basic "show ads to past visitors" approaches into sophisticated, funnel-aware remarketing systems with sequential messaging, frequency controls, and cross-device orchestration.
 
-The skill segments audiences by funnel position and engagement depth: top-of-funnel visitors (single-page sessions), mid-funnel engagers (multi-page sessions, content consumers), bottom-of-funnel prospects (cart abandoners, form starters, pricing page viewers), and post-conversion customers (for upsell and retention). Each segment receives tailored messaging that matches their relationship with the brand, from awareness reinforcement to urgency-driven conversion nudges.
+The skill segments audiences by funnel position and engagement depth: top-of-funnel visitors (single-page sessions), mid-funnel engagers (multi-page sessions, content consumers), bottom-of-funnel prospects (cart abandoners, form starters, pricing page viewers), and post-conversion customers (for upsell and retention). Each segment receives tailored messaging that matches their relationship with the brand, from awareness reinforcement to value-led conversion reminders (positive framing, no fear, no urgency or scarcity pressure; copy must pass `compliance-scan`).
 
 Cross-channel execution spans Display remarketing, YouTube remarketing, RLSA (Remarketing Lists for Search Ads), dynamic remarketing with product-specific creative, and customer journey mapping across devices. The skill implements frequency capping to prevent ad fatigue, membership duration optimization to balance reach and relevance, and sequential messaging chains that progressively move users toward conversion. It also manages negative audience layering to prevent redundant messaging and wasted impressions.
 
@@ -50,14 +50,14 @@ flowchart TD
     H --> H3[Comparison Content]
 
     E --> I[Conversion Remarketing]
-    I --> I1[Urgency Messaging]
-    I --> I2[Incentive Offers]
+    I --> I1[Value Reminder]
+    I --> I2[Benefit and Proof]
     I --> I3[Dynamic Product Ads]
     I --> I4[Cart Recovery Emails]
 
     F --> J[Retention Remarketing]
     J --> J1[Cross-Sell / Upsell]
-    J --> J2[Loyalty Offers]
+    J --> J2[Loyalty Messages]
     J --> J3[Reactivation Campaigns]
 
     G1 --> K[Channel Orchestrator]
@@ -195,14 +195,14 @@ function designSequentialChains(conversionData) {
     ],
     cartAbandonerChain: [
       { hour: 1, message: 'cart_reminder', creative: 'dynamic_product_ads', channel: 'display' },
-      { day: 1, message: 'urgency', creative: 'limited_stock_messaging', channel: 'display' },
-      { day: 3, message: 'incentive', creative: 'discount_offer', channel: 'display' },
+      { day: 1, message: 'value_reminder', creative: 'benefit_messaging', channel: 'display' },
+      { day: 3, message: 'proof', creative: 'testimonial_ads', channel: 'display' },
       { day: 7, message: 'alternative_products', creative: 'related_products', channel: 'display' }
     ],
     customerRetentionChain: [
-      { day: 30, message: 'thank_you', creative: 'loyalty_offer', channel: 'display' },
+      { day: 30, message: 'thank_you', creative: 'loyalty_message', channel: 'display' },
       { day: 60, message: 'cross_sell', creative: 'complementary_products', channel: 'display' },
-      { day: 90, message: 'reactivation', creative: 'win_back_offer', channel: 'demand_gen' }
+      { day: 90, message: 'reactivation', creative: 'win_back_message', channel: 'demand_gen' }
     ]
   };
 }
@@ -220,9 +220,9 @@ function configureDynamic(customerId) {
       offerOverlay: { layout: 'product_with_promo_badge', bestFor: 'cart_abandoners_with_offer' }
     },
     responsiveDisplayAds: {
-      headlines: ['Come Back for {product_name}', 'Still Interested?', 'Don\'t Miss Out'],
-      descriptions: ['Complete your purchase today.', 'Limited stock available.'],
-      promotionText: 'Free shipping on orders over $50'
+      headlines: ['Come Back for {product_name}', 'Still Interested?', 'Made for Your Daily Routine'],
+      descriptions: ['Pick up where you left off.', 'Whole food, one simple daily habit.'],
+      promotionText: 'Delivery worldwide'
     }
   };
 }
@@ -262,7 +262,7 @@ function buildExclusionMatrix() {
 ## Best Practices
 
 1. Segment remarketing lists by funnel stage — never target all visitors with the same message
-2. Use shorter membership durations (7-14 days) for bottom-funnel audiences to maintain urgency
+2. Use shorter membership durations (7-14 days) for bottom-funnel audiences to keep the message relevant (no urgency or scarcity pressure in the copy)
 3. Implement frequency capping to prevent ad fatigue (3-5 impressions/day for most segments)
 4. Build sequential messaging chains that progressively move users toward conversion
 5. Exclude recent converters from acquisition remarketing to prevent wasted impressions
@@ -271,6 +271,7 @@ function buildExclusionMatrix() {
 8. Create separate remarketing campaigns for each funnel stage with dedicated budgets
 9. Refresh remarketing creative every 4-6 weeks to combat ad fatigue
 10. Use cross-device remarketing (signed-in users) to maintain message continuity across devices
+11. Remarketing copy follows the same rules as `ad-copy-generation`: positive framing, no fear, no urgency or scarcity pressure, no discount as the main hook, and a pass through `compliance-scan` before any text is proposed
 
 ## Platform Compatibility
 

@@ -100,7 +100,7 @@ Negatives don't behave like normal keywords. They don't match synonyms, plurals 
 | Phrase `"running shoes"` | Searches with those words together in that order |
 | Exact `[running shoes]` | Only that search |
 
-Use phrase for most exclusions. Add singular and plural forms separately. Keep single-word broad negatives for words that are never right for the business.
+One rule, the same as in `search-terms-cleanup`: for specific terms from a report, start with exact negatives, one ad group each. Phrase or broad theme negatives (for example "jobs", "free") are listed separately as their own owner decision, never mixed into the exact list. Brand terms and terms that converted are always protected. Test every negative against the live keywords and the converting terms (step 5) before it is proposed. Add singular and plural forms separately. A single-word broad negative is only for a word that is never right for the business, and only as an owner decision.
 
 ### 4. Pick the level
 
@@ -146,7 +146,7 @@ Show the user any conflict and let them choose. Make changes through [Safe Googl
 
 - Review weekly in a new campaign and every two to four weeks in a settled one.
 - Read the terms yourself before excluding them. A rule based on cost alone removes good searches that were unlucky.
-- Don't exclude a search just to push it to exact match unless you can show the exact version does better.
+- Don't exclude a search just to push it to exact match unless you can show the exact version does better. Exact negatives are for terms that are out of scope, not a way to steer traffic.
 - Keep a note of why each negative was added.
 - Compare keyword and search term text case-insensitively (the checks above lower-case both sides).
 

@@ -62,7 +62,7 @@ Continue without them if unknown, and say which verdicts are weaker. Default per
 
 ### Step 2. Maturity first
 
-Conversions arrive after the click. Treat the last N days as immature, where N is the conversion lag (use the top of a range the user gives; if unknown, treat the last 7 days as possibly incomplete, a rule of thumb). Mark every verdict that rests on conversions "provisional" while those days are included. A campaign or keyword that started inside the last N days is "too early" whatever its numbers: show its spend apart and give no verdict. Re-pull the data for mature dates only before any firm verdict.
+Conversions arrive after the click. Treat the last N days as immature, where N is the conversion lag of the account's purchase action (use the top of a range the user gives; if unknown, N = 7 days, a rule of thumb). This is the one rule in all skills. Mark every verdict that rests on conversions "provisional" while those days are included. A campaign or keyword that started inside the last N days is "too early" whatever its numbers: show its spend apart and give no verdict. Re-pull the data for mature dates only before any firm verdict.
 
 ### Step 3. Run the checks
 
@@ -101,6 +101,7 @@ Use contribution margin before ads, never gross margin. Contribution margin = (n
 - Break-even ROAS = 1 / contribution margin (35% gives 2.86, 30% gives 3.33).
 - Break-even cost per purchase = average purchase value x contribution margin. For leads: close rate x contribution per customer.
 - Contribution after ads = conversion value x contribution margin - cost. Negative means loss-making in the period, and that negative amount is the money at stake.
+- The owner may set a target above break-even for first purchases (customer-acquisition logic: the first order may lose money because the customer buys again). Such a target is labelled "owner target, not break-even" wherever it appears, with the break-even figure shown next to it.
 
 **Warning:** conversion value is what the tag sends. If it includes tax or is recorded before refunds, ROAS is inflated and break-even looks easier to reach than it is. Check that the value basis matches the margin basis, or state the assumption next to the result. If only gross margin is known, say break-even is understated.
 
@@ -116,7 +117,7 @@ This is a rule of thumb for entities with no results at all. A paused campaign t
 
 ### Lost impression share and budget
 
-Lost impression share (budget) of 10% or more matters only on a campaign that is profitable by check E or meets the owner's target CPA. Budget steps should be 10% of the daily budget or less, then wait 2 weeks plus the conversion lag before the next step. A paused or too-early campaign gets no budget advice.
+Lost impression share (budget) of 10% or more matters only on a campaign that is profitable by check E or meets the owner's target CPA. Budget steps should be 10% of the daily budget or less, with the monthly maximum effect stated (daily difference x 30.4), no shared budgets, then wait 2 weeks plus the conversion lag before the next step. A paused or too-early campaign gets no budget advice.
 
 ### Recommendations and auto-apply
 
