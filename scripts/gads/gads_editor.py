@@ -7,6 +7,9 @@ Input JSON (any of the three sections):
   "rsa_ads":   [{"campaign","ad_group","final_url","headlines":[..],"descriptions":[..],"path1"?,"path2"?}]
 }
 Everything is created Paused. One CSV per section is written (Editor imports each shape separately).
+Campaign and Ad Group names must match the account EXACTLY (copy them from a gads query): Editor creates a NEW
+campaign / ad group for a name it does not know. Files are UTF-8 without BOM; that and the column names are
+not verified against a live Editor import (see HANDOFF.md).
 
 Editor columns (documented in HANDOFF.md):
   keywords : Campaign, Ad Group, Keyword, Criterion Type, Status, Max CPC, Final URL
@@ -15,11 +18,14 @@ Editor columns (documented in HANDOFF.md):
 """
 import csv
 import io
+import math
+import unicodedata
 
 MAX_HEADLINES, MIN_HEADLINES, HEADLINE_LEN = 15, 3, 30
 MAX_DESCRIPTIONS, MIN_DESCRIPTIONS, DESCRIPTION_LEN = 4, 2, 90
 PATH_LEN = 15
 KEYWORD_LEN = 80
+KEYWORD_WORDS = 10
 
 KEYWORD_HEADERS = ["Campaign", "Ad Group", "Keyword", "Criterion Type", "Status", "Max CPC", "Final URL"]
 NEGATIVE_HEADERS = ["Campaign", "Ad Group", "Keyword", "Criterion Type"]
@@ -32,6 +38,11 @@ MATCH_LABEL = {"EXACT": "Exact", "PHRASE": "Phrase", "BROAD": "Broad"}
 
 def _s(v):
     return "" if v is None else str(v).strip()
+
+
+def width(text):
+    """Length as Google counts ad text: East Asian Wide / Fullwidth characters count 2, the rest 1."""
+    return sum(2 if unicodedata.east_asian_width(ch) in ("W", "F") else 1 for ch in text)
 
 
 def _match(row, errs):
@@ -71,16 +82,18 @@ def convert(data):
                 e.append(f"{f} is required")
         if len(_s(r.get("text"))) > KEYWORD_LEN:
             e.append(f"keyword longer than {KEYWORD_LEN} characters")
+        if len(_s(r.get("text")).split()) > KEYWORD_WORDS:
+            e.append(f"keyword has more than {KEYWORD_WORDS} words")
         m = _match(r, e)
         _status(r, e)
         url = _url(r, e, False)
         cpc = _s(r.get("max_cpc"))
         if cpc:
             try:
-                if float(cpc) <= 0:
+                if not math.isfinite(float(cpc)) or float(cpc) <= 0:
                     raise ValueError
             except ValueError:
-                e.append("max_cpc must be a positive number")
+                e.append("max_cpc must be a positive, finite number (nan and inf are refused)")
         if e:
             err("keywords", i, e)
             continue
@@ -118,18 +131,18 @@ def convert(data):
         for n, h in enumerate(heads, 1):
             if not h:
                 e.append(f"headline {n} is empty")
-            elif len(h) > HEADLINE_LEN:
-                e.append(f"headline {n} is {len(h)} characters (max {HEADLINE_LEN}): {h!r}")
+            elif width(h) > HEADLINE_LEN:
+                e.append(f"headline {n} is {width(h)} characters (max {HEADLINE_LEN}; wide characters count 2): {h!r}")
         for n, d in enumerate(descs, 1):
             if not d:
                 e.append(f"description {n} is empty")
-            elif len(d) > DESCRIPTION_LEN:
-                e.append(f"description {n} is {len(d)} characters (max {DESCRIPTION_LEN}): {d!r}")
+            elif width(d) > DESCRIPTION_LEN:
+                e.append(f"description {n} is {width(d)} characters (max {DESCRIPTION_LEN}; wide characters count 2): {d!r}")
         if len({h.lower() for h in heads if h}) != len([h for h in heads if h]):
             e.append("duplicate headlines")
         for p in ("path1", "path2"):
-            if len(_s(r.get(p))) > PATH_LEN:
-                e.append(f"{p} longer than {PATH_LEN} characters")
+            if width(_s(r.get(p))) > PATH_LEN:
+                e.append(f"{p} longer than {PATH_LEN} characters (wide characters count 2)")
         if e:
             err("rsa_ads", i, e)
             continue

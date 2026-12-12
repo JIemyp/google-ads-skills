@@ -2,7 +2,14 @@
 # Wrapper: runs gads.py with the plugin-data venv created by `gads setup`.
 # `setup` itself runs on a system python3.12 (stdlib only) because the venv does not exist yet.
 set -euo pipefail
-HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# Resolve this script's real location through symlinks (a symlinked `gads` must still find gads.py).
+SOURCE="${BASH_SOURCE[0]}"
+while [ -L "$SOURCE" ]; do
+  DIR="$(cd "$(dirname "$SOURCE")" && pwd)"
+  SOURCE="$(readlink "$SOURCE")"
+  case "$SOURCE" in /*) ;; *) SOURCE="$DIR/$SOURCE" ;; esac
+done
+HERE="$(cd "$(dirname "$SOURCE")" && pwd)"
 DATA_DIR="${CLAUDE_PLUGIN_DATA:-$HERE/.data}"
 VENV_PY="$DATA_DIR/venv/bin/python"
 

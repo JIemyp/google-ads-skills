@@ -3,7 +3,8 @@
 
 Run with secrets injected for this one command:
   handoff-with GOOGLE_SERVICE_ACCOUNT_JSON,GREESPI_ADS_DEVELOPER_TOKEN,GOOGLE_ADS_CUSTOMER_ID -- gads <subcommand> ...\nOAuth alternative (used when GOOGLE_SERVICE_ACCOUNT_JSON is absent): GREESPI_ADS_OAUTH_CLIENT_ID,\nGREESPI_ADS_OAUTH_CLIENT_SECRET,GREESPI_ADS_REFRESH_TOKEN instead of GOOGLE_SERVICE_ACCOUNT_JSON.
-Exit codes: 0 ok, 1 config/usage, 2 API error or partial result, 3 safety refusal (drift, bad plan, limit).
+Exit codes: 0 ok, 1 config/usage, 2 API/auth error or partial result, 3 safety refusal or bad plan (PLAN ERROR),
+4 STATE UNKNOWN (a mutate may have been applied: re-read the account before anything else).
 """
 import argparse
 import json
@@ -19,6 +20,11 @@ sys.path.insert(0, HERE)
 import gads_common as C  # noqa: E402
 
 DEFAULT_NETWORK = "SEARCH"
+CHECK_QUERY = ("SELECT customer.descriptive_name, customer.currency_code, customer.time_zone, "
+               "customer.manager, customer.test_account FROM customer")
+IDEAS_MAX_SEEDS = 20          # API limit for keyword_seed / keyword_and_url_seed
+METRICS_MAX_KEYWORDS = 10000  # API limit for historical metrics
+METRICS_DEFAULT_BATCH = 1000
 
 
 # ------------------------------------------------------------------ setup
@@ -83,23 +89,26 @@ def cmd_check(args):
         print(f"  {n}{opt}: {'present' if present else ('MISSING' if need else 'absent')}")
     print(f"google-ads SDK: {C.sdk_version() or 'not installed (run: gads setup)'}")
     try:
-        client, cid = C.make_client()
-    except C.ConfigError as exc:
-        C.log(f"CONFIG: {exc}")
-        return 1
-    try:
+        client, cid = C.make_client()  # refreshes credentials over the network: auth failures land below
         ga = client.get_service("GoogleAdsService")
-        customers = C.with_backoff(lambda: client.get_service("CustomerService").list_accessible_customers(),
-                                   log=C.log)
+        customers = C.with_backoff(lambda: client.get_service("CustomerService").list_accessible_customers(
+            timeout=C.READ_TIMEOUT), log=C.log)
         names = list(customers.resource_names)
         print(f"accessible customers: {len(names)}")
-        rows, _ = C.run_query(ga, cid, "SELECT customer.descriptive_name, customer.currency_code, "
-                              "customer.time_zone FROM customer", log=C.log)
+        rows, _ = C.run_query(ga, cid, CHECK_QUERY, log=C.log)
         r = rows[0] if rows else {}
-        print(f"customer ...{cid[-4:]}: {r.get('customer.descriptive_name')} | "
+        print(f"customer {C.mask_id(cid)}: {r.get('customer.descriptive_name')} | "
               f"{r.get('customer.currency_code')} | {r.get('customer.time_zone')}")
+        print(f"manager account: {r.get('customer.manager')} | test account: {r.get('customer.test_account')}")
+        if r.get("customer.manager"):
+            print("WARNING: this id is a MANAGER account; metrics cannot be read from it. Use the client account id.")
+        if r.get("customer.test_account"):
+            print("WARNING: this is a TEST account, not the real one; data in it is not real.")
         print(f"READY: read access works (route: {route})")
         return 0
+    except C.ConfigError as exc:
+        C.log(f"NOT READY: CONFIG: {exc}")
+        return 1
     except Exception as exc:  # noqa: BLE001
         C.log("NOT READY: " + C.explain_error(exc))
         return 2
@@ -115,11 +124,7 @@ def cmd_query(args):
         return 1
     client, cid = C.make_client()
     ga = client.get_service("GoogleAdsService")
-    try:
-        rows, truncated = C.run_query(ga, cid, gaql, limit_rows=args.limit_rows, max_retries=args.max_retries, log=C.log)
-    except Exception as exc:  # noqa: BLE001
-        C.log(C.explain_error(exc))
-        return 2
+    rows, truncated = C.run_query(ga, cid, gaql, limit_rows=args.limit_rows, max_retries=args.max_retries, log=C.log)
     C.emit(C.render(rows, args.format, C.select_fields(gaql)), args.out)
     if truncated:
         C.log(f"WARNING: stopped at --limit-rows {args.limit_rows}; result is PARTIAL")
@@ -136,12 +141,34 @@ def _seeds(args):
     return list(dict.fromkeys(seeds))
 
 
+def _const(value, prefix, what):
+    """Accept '2840' or 'geoTargetConstants/2840' (any case of the prefix); return the full resource name."""
+    v = str(value).strip()
+    if v.lower().startswith(prefix.lower() + "/"):
+        v = v[len(prefix) + 1:]
+    if not v.isdigit():
+        raise C.ConfigError(f"{what} must be a numeric id, with or without the '{prefix}/' prefix (got {value!r})")
+    return f"{prefix}/{v}"
+
+
+def planner_scope(args):
+    geos = [_const(g, "geoTargetConstants", "--geo") for g in (args.geo or [])]
+    lang = _const(args.language, "languageConstants", "--language") if args.language else None
+    return geos, lang
+
+
+def planner_header(args, geos, lang):
+    return (f"scope: geo = {', '.join(geos) if geos else 'none given (no location filter)'}; "
+            f"language = {lang if lang else 'ALL LANGUAGES (none given)'}; network = {args.network}")
+
+
 def _planner_request(client, cid, args, req_type):
+    geos, lang = planner_scope(args)
     req = client.get_type(req_type)
     req.customer_id = cid
-    if args.language:
-        req.language = f"languageConstants/{args.language}"
-    req.geo_target_constants.extend(f"geoTargetConstants/{g}" for g in (args.geo or []))
+    if lang:
+        req.language = lang
+    req.geo_target_constants.extend(geos)
     req.keyword_plan_network = (client.enums.KeywordPlanNetworkEnum.GOOGLE_SEARCH_AND_PARTNERS
                                 if args.network == "SEARCH_AND_PARTNERS"
                                 else client.enums.KeywordPlanNetworkEnum.GOOGLE_SEARCH)
@@ -170,7 +197,19 @@ FIELDS = ["keyword", "avg_monthly_searches", "competition", "competition_index",
           "low_top_of_page_bid", "high_top_of_page_bid"]
 
 
-def run_planner_batches(batches, call, to_row, out, fmt, sleep_s, max_retries, sleep=time.sleep):
+def _dedupe(rows):
+    """Drop repeated keywords across batches (case/space-insensitive); the first row wins."""
+    seen, out = set(), []
+    for r in rows:
+        k = " ".join(str(r.get("keyword", "")).split()).casefold()
+        if k in seen:
+            continue
+        seen.add(k)
+        out.append(r)
+    return out
+
+
+def run_planner_batches(batches, call, to_row, out, fmt, sleep_s, max_retries, sleep=time.sleep, dedupe=False):
     """Run call(batch) per batch with backoff; save partial results after every batch. Returns exit code."""
     rows, code = [], 0
     for n, batch in enumerate(batches, 1):
@@ -183,6 +222,8 @@ def run_planner_batches(batches, call, to_row, out, fmt, sleep_s, max_retries, s
             code = 2
             break
         rows.extend(to_row(r) for r in resp)
+        if dedupe:
+            rows = _dedupe(rows)
         if out:
             C.emit(C.render(rows, fmt, FIELDS), out)
         C.log(f"batch {n}/{len(batches)} ok ({len(rows)} rows)")
@@ -200,6 +241,8 @@ def cmd_keyword_ideas(args):
     if not seeds and not args.url:
         C.log("give --seed/--seeds-file and/or --url")
         return 1
+    geos, lang = planner_scope(args)  # validates --geo/--language before any network use
+    C.log(planner_header(args, geos, lang))
     client, cid = C.make_client()
     svc = client.get_service("KeywordPlanIdeaService")
 
@@ -212,10 +255,12 @@ def cmd_keyword_ideas(args):
             req.keyword_seed.keywords.extend(batch)
         else:
             req.url_seed.url = args.url
-        return svc.generate_keyword_ideas(request=req)
+        return svc.generate_keyword_ideas(request=req, timeout=C.READ_TIMEOUT)
 
-    batches = _batches(seeds, args.batch_size) if seeds else [[]]
-    return run_planner_batches(batches, call, _idea_row, args.out, args.format, args.sleep, args.max_retries)
+    size = max(1, min(args.batch_size or IDEAS_MAX_SEEDS, IDEAS_MAX_SEEDS))
+    batches = _batches(seeds, size) if seeds else [[]]
+    return run_planner_batches(batches, call, _idea_row, args.out, args.format, args.sleep, args.max_retries,
+                               dedupe=True)
 
 
 def cmd_keyword_metrics(args):
@@ -223,45 +268,50 @@ def cmd_keyword_metrics(args):
     if not seeds:
         C.log("give --seed/--seeds-file")
         return 1
+    geos, lang = planner_scope(args)
+    C.log(planner_header(args, geos, lang))
     client, cid = C.make_client()
     svc = client.get_service("KeywordPlanIdeaService")
 
     def call(batch):
         req = _planner_request(client, cid, args, "GenerateKeywordHistoricalMetricsRequest")
         req.keywords.extend(batch)
-        return svc.generate_keyword_historical_metrics(request=req).results
+        return svc.generate_keyword_historical_metrics(request=req, timeout=C.READ_TIMEOUT).results
 
-    return run_planner_batches(_batches(seeds, args.batch_size), call, _metric_row, args.out, args.format,
-                               args.sleep, args.max_retries)
+    size = max(1, min(args.batch_size or METRICS_DEFAULT_BATCH, METRICS_MAX_KEYWORDS))
+    return run_planner_batches(_batches(seeds, size), call, _metric_row, args.out, args.format,
+                               args.sleep, args.max_retries, dedupe=True)
 
 
 # ------------------------------------------------------------------ mutate
 def cmd_mutate(args):
     import gads_mutate as M
+    if args.approved_hash and not args.execute:
+        C.log("--approved-hash only makes sense with --execute")
+        return 1
+    plan = M.load_plan(args.plan)  # a missing or invalid plan fails here as PLAN ERROR, before any credentials are used
     client, cid = C.make_client()
     ctx = M.Ctx(client, client.get_service("GoogleAdsService"), cid)
-    try:
-        if args.execute:
-            print(f"Auth route: {C.pick_route()}")
-            ok = M.execute(ctx, args.plan, args.approved_hash)
-            return 0 if ok else 2
-        if args.approved_hash:
-            C.log("--approved-hash only makes sense with --execute")
-            return 1
-        M.preview(ctx, args.plan, out=lambda t: print(f"Auth route: {C.pick_route()}\n{t}" if t.startswith("Account:") else t))
-        return 0
-    except C.RefusedError as exc:
-        C.log(f"REFUSED: {exc}")
-        return 3
-    except Exception as exc:  # noqa: BLE001
-        C.log("API ERROR: " + C.explain_error(exc))
-        return 2
+    if args.execute:
+        print(f"Auth route: {C.pick_route()}")
+        ok = M.execute(ctx, args.plan, args.approved_hash)  # StateUnknownError -> exit 4 in main()
+        return 0 if ok else 2
+    M.preview(ctx, args.plan, plan=plan, out=lambda t: print(f"Auth route: {C.pick_route()}\n{t}" if t.startswith("Account:") else t))
+    return 0
 
 
 # ------------------------------------------------------------------ editor-csv
 def cmd_editor_csv(args):
     import gads_editor as E
-    data = json.load(open(args.input, encoding="utf-8"))
+    try:
+        with open(args.input, encoding="utf-8") as fh:
+            data = json.load(fh)
+    except ValueError as exc:
+        C.log(f"INPUT ERROR: {args.input} is not valid JSON: {exc}")
+        return C.EXIT_CONFIG
+    if not isinstance(data, dict):
+        C.log("INPUT ERROR: the JSON must be an object with keywords / negatives / rsa_ads")
+        return C.EXIT_CONFIG
     sections, errors = E.convert(data)
     if errors:
         print("VALIDATION ERRORS (nothing written):", file=sys.stderr)
@@ -289,10 +339,14 @@ def _planner_args(p, urls):
     p.add_argument("--seeds-file", help="file with one seed per line")
     if urls:
         p.add_argument("--url", help="seed page URL")
-    p.add_argument("--geo", action="append", help="geo target constant id, e.g. 2840 (repeatable)")
-    p.add_argument("--language", help="language constant id, e.g. 1000 (English)")
+    p.add_argument("--geo", action="append",
+                   help="geo target constant id, e.g. 2840 or geoTargetConstants/2840 (repeatable)")
+    p.add_argument("--language", help="language constant id, e.g. 1000 or languageConstants/1000 (English); "
+                                      "none given = all languages")
     p.add_argument("--network", choices=["SEARCH", "SEARCH_AND_PARTNERS"], default=DEFAULT_NETWORK)
-    p.add_argument("--batch-size", type=int, default=20, help="seeds per request (max 20)")
+    p.add_argument("--batch-size", type=int, default=None,
+                   help=("seeds per request (default and max 20)" if urls else
+                         f"keywords per request (default {METRICS_DEFAULT_BATCH}, max {METRICS_MAX_KEYWORDS})"))
     p.add_argument("--sleep", type=float, default=2.0, help="seconds between batches")
     p.add_argument("--max-retries", type=int, default=5)
     p.add_argument("--format", choices=["csv", "json", "table"], default="csv")
@@ -301,6 +355,8 @@ def _planner_args(p, urls):
 
 def build_parser():
     ap = argparse.ArgumentParser(prog="gads", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--verbose", action="store_true",
+                    help="show the SDK's own request logging (it prints full customer ids and fault payloads)")
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("setup", help="create the venv in $CLAUDE_PLUGIN_DATA/venv and install google-ads (idempotent)")
     sub.add_parser("check", help="env names present, SDK version, harmless read, plain-language errors")
@@ -313,8 +369,9 @@ def build_parser():
     q.add_argument("--limit-rows", type=int, default=50000, help="stop (exit 2, partial) after this many rows")
     q.add_argument("--max-retries", type=int, default=5)
 
-    note = ("Keyword Planner is rate-limited; Explorer access is about 2,880 operations a day. "
-            "Seeds are batched (<=20 per request) with sleeps and backoff.")
+    note = ("Keyword Planner methods are NOT allowed at Explorer access at all (they need Basic access); Explorer "
+            "gives 2,880 operations a day for other calls, Basic 15,000. Requests are batched with sleeps and backoff "
+            "(ideas: <=20 seeds per request; historical metrics: up to 1000 keywords per request by default).")
     ki = sub.add_parser("keyword-ideas", help="GenerateKeywordIdeas. " + note, description=note)
     _planner_args(ki, True)
     km = sub.add_parser("keyword-metrics", help="GenerateKeywordHistoricalMetrics. " + note, description=note)
@@ -333,8 +390,7 @@ def build_parser():
 
 def main(argv=None):
     args = build_parser().parse_args(argv)
-    if getattr(args, "batch_size", None) is not None:
-        args.batch_size = max(1, min(args.batch_size, 20))
+    C.silence_sdk_logging(args.verbose)
     handlers = {"setup": cmd_setup, "check": cmd_check, "query": cmd_query, "keyword-ideas": cmd_keyword_ideas,
                 "keyword-metrics": cmd_keyword_metrics, "mutate": cmd_mutate, "editor-csv": cmd_editor_csv}
     if args.cmd in ("query", "keyword-ideas", "keyword-metrics", "mutate"):
@@ -345,7 +401,26 @@ def main(argv=None):
         return handlers[args.cmd](args)
     except C.ConfigError as exc:
         C.log(f"CONFIG: {exc}")
-        return 1
+        return C.EXIT_CONFIG
+    except C.PlanError as exc:
+        C.log(f"PLAN ERROR: {exc}")
+        return C.EXIT_REFUSED
+    except C.RefusedError as exc:
+        C.log(f"REFUSED: {C.mask_text(exc)}")
+        return C.EXIT_REFUSED
+    except C.StateUnknownError:
+        C.log("exit 4: STATE UNKNOWN (see the block above); re-read the account before anything else")
+        return C.EXIT_STATE_UNKNOWN
+    except OSError as exc:
+        C.log(f"FILE ERROR: {exc.strerror or exc}: {getattr(exc, 'filename', '') or ''}")
+        return C.EXIT_CONFIG
+    except KeyboardInterrupt:
+        C.log("interrupted")
+        return 130
+    except Exception as exc:  # noqa: BLE001  (never a raw traceback: auth, network and API failures end here)
+        label = "AUTH ERROR" if C.is_auth_error(exc) else "API ERROR"
+        C.log(f"{label}: {C.explain_error(exc)}")
+        return C.EXIT_API
 
 
 if __name__ == "__main__":

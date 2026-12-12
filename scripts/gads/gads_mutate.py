@@ -15,9 +15,11 @@ Supported kinds:
 """
 import hashlib
 import json
+import math
 import os
 
-from gads_common import (RefusedError, gaql_escape, run_query, table, with_backoff, log)
+from gads_common import (MUTATE_TIMEOUT, PlanError, RefusedError, StateUnknownError, mask_id,
+                         mask_text, rejected_by_google, run_query, table, with_backoff)
 
 MAX_OPS = 25
 MONTH_DAYS = 30.4
@@ -49,27 +51,27 @@ def money(m):
 def _require(op, *keys):
     for k in keys:
         if op.get(k) in (None, ""):
-            raise RefusedError(f"{op.get('kind')}: missing field '{k}'")
+            raise PlanError(f"{op.get('kind')}: missing field '{k}'")
 
 
 def _id(op, key):
     v = str(op[key])
     if not v.isdigit():
-        raise RefusedError(f"{op['kind']}: '{key}' must be digits, got {v!r}")
+        raise PlanError(f"{op['kind']}: '{key}' must be digits, got {v!r}")
     return v
 
 
 def _status(op, key="status"):
     s = str(op.get(key, "")).upper()
     if s not in STATUSES:
-        raise RefusedError(f"{op['kind']}: status must be PAUSED or ENABLED, got {op.get(key)!r} (REMOVED is not supported)")
+        raise PlanError(f"{op['kind']}: status must be PAUSED or ENABLED, got {op.get(key)!r} (REMOVED is not supported)")
     return s
 
 
 def _match(op):
     m = str(op.get("match_type", "")).upper()
     if m not in MATCH_TYPES:
-        raise RefusedError(f"{op['kind']}: match_type must be one of {MATCH_TYPES}")
+        raise PlanError(f"{op['kind']}: match_type must be one of {MATCH_TYPES}")
     return m
 
 
@@ -77,10 +79,80 @@ def _positive(op, key):
     try:
         v = float(op[key])
     except (TypeError, ValueError):
-        raise RefusedError(f"{op['kind']}: '{key}' must be a number in currency units")
+        raise PlanError(f"{op['kind']}: '{key}' must be a number in currency units")
+    if not math.isfinite(v):
+        raise PlanError(f"{op['kind']}: '{key}' must be a finite number (nan and inf are refused)")
     if v <= 0:
-        raise RefusedError(f"{op['kind']}: '{key}' must be > 0")
+        raise PlanError(f"{op['kind']}: '{key}' must be > 0")
     return v
+
+
+def norm_text(text):
+    """Keyword text as Google compares it for duplicates here: whitespace collapsed, case ignored."""
+    return " ".join(str(text).split()).casefold()
+
+
+KEYWORD_SCOPES = {  # scope -> (resource, parent filter field, has status, has cpc bid)
+    "ad_group": ("ad_group_criterion", "ad_group.id", True, True),
+    "campaign": ("campaign_criterion", "campaign.id", True, False),
+    "shared_set": ("shared_criterion", "shared_set.id", False, False),
+}
+
+
+def keyword_rows(ctx, scope, parent_id, negative):
+    """All live keyword criteria of an ad group / campaign / shared set. Text and match type are compared in
+    Python (not in GAQL), so stored case or spacing never hides a duplicate."""
+    res, parent_field, has_status, has_bid = KEYWORD_SCOPES[scope]
+    fields = [f"{res}.criterion_id", f"{res}.keyword.text", f"{res}.keyword.match_type"]
+    if has_status:
+        fields.append(f"{res}.status")
+    if has_bid:
+        fields.append(f"{res}.cpc_bid_micros")
+    where = [f"{parent_field} = {parent_id}", f"{res}.type = KEYWORD"]
+    if scope != "shared_set":
+        where.append(f"{res}.negative = {'TRUE' if negative else 'FALSE'}")
+    if has_status:
+        where.append(f"{res}.status != 'REMOVED'")
+    rows = ctx.q(f"SELECT {', '.join(fields)} FROM {res} WHERE " + " AND ".join(where))
+    return [{"criterion_id": str(r[f"{res}.criterion_id"]), "text": r[f"{res}.keyword.text"],
+             "match_type": r[f"{res}.keyword.match_type"],
+             "status": r.get(f"{res}.status"), "cpc_bid_micros": r.get(f"{res}.cpc_bid_micros")} for r in rows]
+
+
+def find_keyword(rows, text, match_type):
+    want = norm_text(text)
+    for r in rows:
+        if norm_text(r["text"]) == want and r["match_type"] == match_type:
+            return r
+    return None
+
+
+Q_CAMPAIGN_BUDGET = ("SELECT campaign.id, campaign.name, campaign.status, campaign_budget.resource_name, "
+                     "campaign_budget.amount_micros, campaign_budget.period, campaign_budget.explicitly_shared, "
+                     "campaign_budget.reference_count FROM campaign WHERE campaign.id = {id}")
+
+
+def campaign_budget(ctx, campaign_id):
+    rows = ctx.q(Q_CAMPAIGN_BUDGET.format(id=campaign_id))
+    if not rows:
+        return {"found": False}
+    r = rows[0]
+    return {"found": True, "name": r["campaign.name"], "status": r["campaign.status"],
+            "budget_resource": r["campaign_budget.resource_name"],
+            "amount_micros": int(r["campaign_budget.amount_micros"]),
+            "period": r["campaign_budget.period"],
+            "shared": bool(r["campaign_budget.explicitly_shared"]),
+            "reference_count": int(r["campaign_budget.reference_count"])}
+
+
+def enable_impact(ctx, campaign_id):
+    """What switching something ON can spend: the campaign's daily budget. Part of `before`, so it is in the hash."""
+    b = campaign_budget(ctx, campaign_id)
+    if not b["found"]:
+        return {"campaign_id": str(campaign_id), "found": False}
+    return {"campaign_id": str(campaign_id), "found": True, "campaign_name": b["name"],
+            "campaign_status": b["status"], "daily_budget_micros": b["amount_micros"],
+            "budget_period": b["period"], "budget_shared": b["shared"]}
 
 
 def _field_mask(client, update, mask_target):
@@ -90,14 +162,15 @@ def _field_mask(client, update, mask_target):
 
 # ---------------------------------------------------------------------------
 # Handlers. Each returns normalized dicts so the hash is deterministic.
-#   validate(op) -> None (raises RefusedError)
+#   allowed(op) -> set of keys the operation may carry (besides "kind"); anything else is a PlanError
+#   validate(op) -> None (raises PlanError)
 #   read(ctx, op) -> before dict (must contain "found")
 #   build(ctx, op, before) -> MutateOperation
 #   expected(op) -> dict that must be contained in the read-back
 #   describe(op, before) -> (entity, field, before_text, after_text)
 #   undo(op, before) -> (undo_op | None, manual_step | None)
 # ---------------------------------------------------------------------------
-def _status_handler(entity_kind, id_key, query, res_fmt, op_field, enum_name, label):
+def _status_handler(entity_kind, id_key, query, res_fmt, op_field, enum_name, label, campaign_of):
     def validate(op):
         _require(op, id_key, "status")
         _id(op, id_key)
@@ -108,8 +181,11 @@ def _status_handler(entity_kind, id_key, query, res_fmt, op_field, enum_name, la
         if not rows:
             return {"found": False}
         r = rows[0]
-        return {"found": True, "name": r[f"{label}.name"] if f"{label}.name" in r else None,
-                "status": r[f"{label}.status"]}
+        b = {"found": True, "name": r[f"{label}.name"] if f"{label}.name" in r else None,
+             "status": r[f"{label}.status"]}
+        if _status(op) == "ENABLED":
+            b["enable_impact"] = enable_impact(ctx, campaign_of(op, r))
+        return b
 
     def build(ctx, op, before):
         mo = ctx.client.get_type("MutateOperation")
@@ -128,29 +204,26 @@ def _status_handler(entity_kind, id_key, query, res_fmt, op_field, enum_name, la
         u["status"] = before["status"]
         return u, None
 
-    return dict(validate=validate, read=read, build=build, expected=lambda op: {"status": _status(op)},
-                describe=describe, undo=undo)
+    return dict(allowed=lambda op: {id_key, "status"}, validate=validate, read=read, build=build,
+                expected=lambda op: {"status": _status(op)}, describe=describe, undo=undo)
 
 
 def _h_budget():
-    q = ("SELECT campaign.id, campaign.name, campaign_budget.resource_name, campaign_budget.amount_micros, "
-         "campaign_budget.explicitly_shared, campaign_budget.reference_count FROM campaign WHERE campaign.id = {id}")
-
     def validate(op):
         _require(op, "campaign_id", "amount")
         _id(op, "campaign_id")
         _positive(op, "amount")
 
     def read(ctx, op):
-        rows = ctx.q(q.format(id=_id(op, "campaign_id")))
-        if not rows:
+        b = campaign_budget(ctx, _id(op, "campaign_id"))
+        if not b["found"]:
             return {"found": False}
-        r = rows[0]
-        return {"found": True, "name": r["campaign.name"],
-                "budget_resource": r["campaign_budget.resource_name"],
-                "amount_micros": int(r["campaign_budget.amount_micros"]),
-                "shared": bool(r["campaign_budget.explicitly_shared"]),
-                "reference_count": int(r["campaign_budget.reference_count"])}
+        if b["period"] != "DAILY":
+            raise RefusedError(f"campaign {op['campaign_id']}: the budget period is {b['period']}, not DAILY. "
+                               "This CLI changes only DAILY budgets (its amount means a daily amount); change it by hand")
+        return {"found": True, "name": b["name"], "budget_resource": b["budget_resource"],
+                "amount_micros": b["amount_micros"], "period": b["period"], "shared": b["shared"],
+                "reference_count": b["reference_count"]}
 
     def build(ctx, op, before):
         if before.get("shared") or before.get("reference_count", 1) > 1:
@@ -171,12 +244,12 @@ def _h_budget():
         u["amount"] = before["amount_micros"] / 1_000_000
         return u, None
 
-    return dict(validate=validate, read=read, build=build,
+    return dict(allowed=lambda op: {"campaign_id", "amount"}, validate=validate, read=read, build=build,
                 expected=lambda op: {"amount_micros": micros(op["amount"])}, describe=describe, undo=undo)
 
 
 def _h_keyword_existing(kind, mutate_field):
-    q = ("SELECT ad_group.id, ad_group_criterion.criterion_id, ad_group_criterion.keyword.text, "
+    q = ("SELECT ad_group.id, campaign.id, ad_group_criterion.criterion_id, ad_group_criterion.keyword.text, "
          "ad_group_criterion.keyword.match_type, ad_group_criterion.status, ad_group_criterion.cpc_bid_micros "
          "FROM ad_group_criterion WHERE ad_group.id = {ag} AND ad_group_criterion.criterion_id = {cr} "
          "AND ad_group_criterion.type = KEYWORD")
@@ -194,10 +267,13 @@ def _h_keyword_existing(kind, mutate_field):
         if not rows:
             return {"found": False}
         r = rows[0]
-        return {"found": True, "text": r["ad_group_criterion.keyword.text"],
-                "match_type": r["ad_group_criterion.keyword.match_type"],
-                "status": r["ad_group_criterion.status"],
-                "cpc_bid_micros": r["ad_group_criterion.cpc_bid_micros"]}
+        b = {"found": True, "text": r["ad_group_criterion.keyword.text"],
+             "match_type": r["ad_group_criterion.keyword.match_type"],
+             "status": r["ad_group_criterion.status"],
+             "cpc_bid_micros": r["ad_group_criterion.cpc_bid_micros"]}
+        if kind == "keyword_status" and _status(op) == "ENABLED":
+            b["enable_impact"] = enable_impact(ctx, r["campaign.id"])
+        return b
 
     def build(ctx, op, before):
         mo = ctx.client.get_type("MutateOperation")
@@ -229,7 +305,9 @@ def _h_keyword_existing(kind, mutate_field):
             return None, f"cpc bid of keyword {op['criterion_id']} was unset before; clear it by hand (API cannot restore 'unset')"
         return u, None
 
-    return dict(validate=validate, read=read, build=build, expected=expected, describe=describe, undo=undo)
+    keys = {"ad_group_id", "criterion_id", "status" if kind == "keyword_status" else "cpc_bid"}
+    return dict(allowed=lambda op: keys, validate=validate, read=read, build=build, expected=expected,
+                describe=describe, undo=undo)
 
 
 def _h_keyword_add():
@@ -238,7 +316,7 @@ def _h_keyword_add():
         _id(op, "ad_group_id"); _match(op)
         st = str(op.get("status", "PAUSED")).upper()
         if st != "PAUSED":
-            raise RefusedError(f"keyword_add: new keywords must be created PAUSED, got {op.get('status')!r}")
+            raise PlanError(f"keyword_add: new keywords must be created PAUSED, got {op.get('status')!r}")
         if "cpc_bid" in op:
             _positive(op, "cpc_bid")
 
@@ -246,20 +324,19 @@ def _h_keyword_add():
         ag = ctx.q("SELECT ad_group.id, ad_group.name, ad_group.status FROM ad_group WHERE ad_group.id = %s" % _id(op, "ad_group_id"))
         if not ag:
             return {"found": False, "ad_group_found": False}
-        ex = ctx.q("SELECT ad_group_criterion.criterion_id, ad_group_criterion.keyword.match_type, ad_group_criterion.status "
-                   "FROM ad_group_criterion WHERE ad_group.id = %s AND ad_group_criterion.type = KEYWORD "
-                   "AND ad_group_criterion.negative = FALSE AND ad_group_criterion.keyword.text = '%s'"
-                   % (_id(op, "ad_group_id"), gaql_escape(op["text"].lower())))
-        dup = [r for r in ex if r["ad_group_criterion.keyword.match_type"] == _match(op)
-               and r["ad_group_criterion.status"] != "REMOVED"]
-        return {"found": bool(dup), "ad_group_found": True, "ad_group": ag[0]["ad_group.name"],
-                "ad_group_status": ag[0]["ad_group.status"]}
+        hit = find_keyword(keyword_rows(ctx, "ad_group", _id(op, "ad_group_id"), False), op["text"], _match(op))
+        b = {"found": bool(hit), "ad_group_found": True, "ad_group": ag[0]["ad_group.name"],
+             "ad_group_status": ag[0]["ad_group.status"]}
+        if hit:
+            b.update(criterion_id=hit["criterion_id"], status=hit["status"], cpc_bid_micros=hit["cpc_bid_micros"])
+        return b
 
     def build(ctx, op, before):
         if not before.get("ad_group_found"):
             raise RefusedError(f"keyword_add: ad group {op['ad_group_id']} not found")
         if before["found"]:
-            raise RefusedError(f"keyword_add: '{op['text']}' [{_match(op)}] already exists in ad group {op['ad_group_id']}")
+            raise RefusedError(f"keyword_add: '{op['text']}' [{_match(op)}] already exists in ad group {op['ad_group_id']} "
+                               "(compared ignoring case and extra spaces)")
         mo = ctx.client.get_type("MutateOperation")
         c = mo.ad_group_criterion_operation.create
         c.ad_group = f"customers/{ctx.cid}/adGroups/{_id(op, 'ad_group_id')}"
@@ -270,6 +347,12 @@ def _h_keyword_add():
             c.cpc_bid_micros = micros(op["cpc_bid"])
         return mo
 
+    def expected(op):
+        exp = {"found": True, "status": "PAUSED"}
+        if "cpc_bid" in op:
+            exp["cpc_bid_micros"] = micros(op["cpc_bid"])
+        return exp
+
     def describe(op, before):
         bid = f" cpc {float(op['cpc_bid']):.2f}" if "cpc_bid" in op else ""
         return (f"ad group {op['ad_group_id']} {before.get('ad_group') or ''}".strip(), "keyword",
@@ -278,11 +361,22 @@ def _h_keyword_add():
     def undo(op, before):
         return None, f"remove keyword [{_match(op)}] '{op['text']}' from ad group {op['ad_group_id']} (it was created PAUSED; the API plan format has no remove)"
 
-    return dict(validate=validate, read=read, build=build, expected=lambda op: {"found": True},
-                describe=describe, undo=undo)
+    def shown(op, after):
+        if not after.get("found"):
+            return "MISSING"
+        return f"present {after.get('status')}" + (f" cpc {money(after.get('cpc_bid_micros'))}" if "cpc_bid" in op else "")
+
+    return dict(allowed=lambda op: {"ad_group_id", "text", "match_type", "cpc_bid", "status"}, validate=validate,
+                read=read, build=build, expected=expected, describe=describe, undo=undo, shown=shown)
 
 
 def _h_negative_add():
+    def pid(op):
+        return op["ad_group_id"] if op["level"] == "ad_group" else op["campaign_id"]
+
+    def allowed(op):
+        return {"level", "text", "match_type", "ad_group_id" if op.get("level") == "ad_group" else "campaign_id"}
+
     def validate(op):
         _require(op, "level", "text", "match_type")
         _match(op)
@@ -291,24 +385,20 @@ def _h_negative_add():
         elif op["level"] == "campaign":
             _require(op, "campaign_id"); _id(op, "campaign_id")
         else:
-            raise RefusedError("negative_keyword_add: level must be ad_group or campaign")
+            raise PlanError("negative_keyword_add: level must be ad_group or campaign")
 
     def read(ctx, op):
-        t = gaql_escape(op["text"].lower())
         if op["level"] == "ad_group":
             parent = ctx.q("SELECT ad_group.id, ad_group.name FROM ad_group WHERE ad_group.id = %s" % _id(op, "ad_group_id"))
-            ex = ctx.q("SELECT ad_group_criterion.keyword.match_type FROM ad_group_criterion WHERE ad_group.id = %s "
-                       "AND ad_group_criterion.negative = TRUE AND ad_group_criterion.keyword.text = '%s'" % (_id(op, "ad_group_id"), t))
-            ent, mt = "ad_group.name", "ad_group_criterion.keyword.match_type"
+            rows = keyword_rows(ctx, "ad_group", _id(op, "ad_group_id"), True) if parent else []
+            ent = "ad_group.name"
         else:
             parent = ctx.q("SELECT campaign.id, campaign.name FROM campaign WHERE campaign.id = %s" % _id(op, "campaign_id"))
-            ex = ctx.q("SELECT campaign_criterion.keyword.match_type FROM campaign_criterion WHERE campaign.id = %s "
-                       "AND campaign_criterion.negative = TRUE AND campaign_criterion.keyword.text = '%s'" % (_id(op, "campaign_id"), t))
-            ent, mt = "campaign.name", "campaign_criterion.keyword.match_type"
+            rows = keyword_rows(ctx, "campaign", _id(op, "campaign_id"), True) if parent else []
+            ent = "campaign.name"
         if not parent:
             return {"found": False, "parent_found": False}
-        dup = any(r[mt] == _match(op) for r in ex)
-        return {"found": dup, "parent_found": True, "parent": parent[0][ent]}
+        return {"found": bool(find_keyword(rows, op["text"], _match(op))), "parent_found": True, "parent": parent[0][ent]}
 
     def build(ctx, op, before):
         if not before.get("parent_found"):
@@ -328,14 +418,13 @@ def _h_negative_add():
         return mo
 
     def describe(op, before):
-        pid = op.get("ad_group_id") or op.get("campaign_id")
-        return (f"{op['level']} {pid} {before.get('parent') or ''}".strip(), "negative keyword",
+        return (f"{op['level']} {pid(op)} {before.get('parent') or ''}".strip(), "negative keyword",
                 "(absent)", f"[{_match(op)}] {op['text']}")
 
     def undo(op, before):
-        return None, f"remove negative [{_match(op)}] '{op['text']}' from {op['level']} {op.get('ad_group_id') or op.get('campaign_id')}"
+        return None, f"remove negative [{_match(op)}] '{op['text']}' from {op['level']} {pid(op)}"
 
-    return dict(validate=validate, read=read, build=build, expected=lambda op: {"found": True},
+    return dict(allowed=allowed, validate=validate, read=read, build=build, expected=lambda op: {"found": True},
                 describe=describe, undo=undo)
 
 
@@ -351,10 +440,9 @@ def _h_shared_negative():
             return {"found": False, "parent_found": False}
         if ss[0]["shared_set.type"] != "NEGATIVE_KEYWORDS":
             raise RefusedError(f"shared set {op['shared_set_id']} is not a negative keyword list")
-        ex = ctx.q("SELECT shared_criterion.keyword.match_type FROM shared_criterion WHERE shared_set.id = %s "
-                   "AND shared_criterion.keyword.text = '%s'" % (_id(op, "shared_set_id"), gaql_escape(op["text"].lower())))
-        dup = any(r["shared_criterion.keyword.match_type"] == _match(op) for r in ex)
-        return {"found": dup, "parent_found": True, "parent": ss[0]["shared_set.name"]}
+        rows = keyword_rows(ctx, "shared_set", _id(op, "shared_set_id"), True)
+        return {"found": bool(find_keyword(rows, op["text"], _match(op))), "parent_found": True,
+                "parent": ss[0]["shared_set.name"]}
 
     def build(ctx, op, before):
         if not before.get("parent_found"):
@@ -375,12 +463,12 @@ def _h_shared_negative():
     def undo(op, before):
         return None, f"remove [{_match(op)}] '{op['text']}' from shared negative list {op['shared_set_id']}"
 
-    return dict(validate=validate, read=read, build=build, expected=lambda op: {"found": True},
-                describe=describe, undo=undo)
+    return dict(allowed=lambda op: {"shared_set_id", "text", "match_type"}, validate=validate, read=read,
+                build=build, expected=lambda op: {"found": True}, describe=describe, undo=undo)
 
 
 def _h_ad_status():
-    q = ("SELECT ad_group.id, ad_group_ad.ad.id, ad_group_ad.status FROM ad_group_ad "
+    q = ("SELECT ad_group.id, campaign.id, ad_group_ad.ad.id, ad_group_ad.status FROM ad_group_ad "
          "WHERE ad_group.id = {ag} AND ad_group_ad.ad.id = {ad}")
 
     def validate(op):
@@ -389,7 +477,12 @@ def _h_ad_status():
 
     def read(ctx, op):
         rows = ctx.q(q.format(ag=_id(op, "ad_group_id"), ad=_id(op, "ad_id")))
-        return {"found": True, "status": rows[0]["ad_group_ad.status"]} if rows else {"found": False}
+        if not rows:
+            return {"found": False}
+        b = {"found": True, "status": rows[0]["ad_group_ad.status"]}
+        if _status(op) == "ENABLED":
+            b["enable_impact"] = enable_impact(ctx, rows[0]["campaign.id"])
+        return b
 
     def build(ctx, op, before):
         mo = ctx.client.get_type("MutateOperation")
@@ -406,20 +499,22 @@ def _h_ad_status():
         u = dict(op); u["status"] = before["status"]
         return u, None
 
-    return dict(validate=validate, read=read, build=build, expected=lambda op: {"status": _status(op)},
-                describe=describe, undo=undo)
+    return dict(allowed=lambda op: {"ad_group_id", "ad_id", "status"}, validate=validate, read=read, build=build,
+                expected=lambda op: {"status": _status(op)}, describe=describe, undo=undo)
 
 
 KINDS = {
     "campaign_status": _status_handler(
         "campaign", "campaign_id",
         "SELECT campaign.id, campaign.name, campaign.status FROM campaign WHERE campaign.id = {id}",
-        "customers/{cid}/campaigns/{id}", "campaign_operation", "CampaignStatusEnum", "campaign"),
+        "customers/{cid}/campaigns/{id}", "campaign_operation", "CampaignStatusEnum", "campaign",
+        lambda op, row: _id(op, "campaign_id")),
     "campaign_budget_amount": _h_budget(),
     "ad_group_status": _status_handler(
         "ad group", "ad_group_id",
-        "SELECT ad_group.id, ad_group.name, ad_group.status FROM ad_group WHERE ad_group.id = {id}",
-        "customers/{cid}/adGroups/{id}", "ad_group_operation", "AdGroupStatusEnum", "ad_group"),
+        "SELECT ad_group.id, ad_group.name, ad_group.status, campaign.id FROM ad_group WHERE ad_group.id = {id}",
+        "customers/{cid}/adGroups/{id}", "ad_group_operation", "AdGroupStatusEnum", "ad_group",
+        lambda op, row: row["campaign.id"]),
     "keyword_add": _h_keyword_add(),
     "keyword_status": _h_keyword_existing("keyword_status", "status"),
     "keyword_cpc_bid": _h_keyword_existing("keyword_cpc_bid", "cpc"),
@@ -434,8 +529,13 @@ CREATE_KINDS = ("keyword_add", "negative_keyword_add", "shared_negative_add")
 # Plan handling
 # ---------------------------------------------------------------------------
 def load_plan(path):
-    with open(path, encoding="utf-8") as fh:
-        plan = json.load(fh)
+    try:
+        with open(path, encoding="utf-8") as fh:
+            plan = json.load(fh)
+    except OSError as exc:
+        raise PlanError(f"cannot read plan file {path!r}: {exc.strerror or exc}")
+    except ValueError as exc:  # JSONDecodeError and bad UTF-8
+        raise PlanError(f"plan file {path!r} is not valid JSON: {exc}")
     validate_plan(plan)
     return plan
 
@@ -443,21 +543,30 @@ def load_plan(path):
 def validate_plan(plan, customer_id=None):
     ops = plan.get("operations") if isinstance(plan, dict) else None
     if not isinstance(ops, list) or not ops:
-        raise RefusedError("plan needs a non-empty 'operations' list")
+        raise PlanError("plan needs a non-empty 'operations' list")
     if len(ops) > MAX_OPS:
-        raise RefusedError(f"plan has {len(ops)} operations; the limit is {MAX_OPS}. Split it into separately approved plans")
+        raise PlanError(f"plan has {len(ops)} operations; the limit is {MAX_OPS}. Split it into separately approved plans")
     if customer_id and plan.get("customer_id") and "".join(c for c in str(plan["customer_id"]) if c.isdigit()) != customer_id:
-        raise RefusedError("plan customer_id differs from the configured account; this CLI writes only to the configured customer")
+        raise PlanError("plan customer_id differs from the configured account; this CLI writes only to the configured customer")
     for i, op in enumerate(ops, 1):
+        if not isinstance(op, dict):
+            raise PlanError(f"operation {i}: must be an object")
         kind = op.get("kind")
         if kind not in KINDS:
-            raise RefusedError(f"operation {i}: unsupported kind {kind!r}; supported: {', '.join(KINDS)}")
+            raise PlanError(f"operation {i}: unsupported kind {kind!r}; supported: {', '.join(KINDS)}")
         if kind in CREATE_KINDS and str(op.get("status", "PAUSED")).upper() != "PAUSED":
-            raise RefusedError(f"operation {i}: creates must be PAUSED")
+            raise PlanError(f"operation {i}: creates must be PAUSED")
         try:
             KINDS[kind]["validate"](op)
-        except RefusedError as e:
-            raise RefusedError(f"operation {i}: {e}")
+            extra = sorted(set(op) - {"kind"} - set(KINDS[kind]["allowed"](op)))
+            if extra:
+                hint = ""
+                if kind == "negative_keyword_add" and any(k in ("ad_group_id", "campaign_id") for k in extra):
+                    hint = f" (level={op.get('level')!r} uses only {'ad_group_id' if op.get('level') == 'ad_group' else 'campaign_id'})"
+                raise PlanError(f"{kind}: unknown or misplaced field(s) {extra}; allowed: "
+                                f"{sorted(set(KINDS[kind]['allowed'](op)) | {'kind'})}{hint}")
+        except PlanError as e:
+            raise PlanError(f"operation {i}: {e}")
 
 
 def plan_hash(customer_id, plan, before):
@@ -498,10 +607,27 @@ def monthly_delta_micros(plan, before):
     return total
 
 
+def enable_impacts(before):
+    """One entry per campaign whose budget an ENABLE in this plan can start spending (deduplicated)."""
+    seen, out = set(), []
+    for b in before:
+        imp = b.get("enable_impact")
+        if imp and imp["campaign_id"] not in seen:
+            seen.add(imp["campaign_id"])
+            out.append(imp)
+    return out
+
+
+def monthly_unlocked_micros(before):
+    """Sum of daily budget x 30.4 over the campaigns above (DAILY budgets only)."""
+    return sum(i["daily_budget_micros"] * MONTH_DAYS for i in enable_impacts(before)
+               if i.get("found") and i.get("budget_period") == "DAILY")
+
+
 def format_preview(plan, before, customer_id, h, currency=None):
     rows = describe_rows(plan, before)
     head = [["#", "kind", "entity", "field", "BEFORE", "AFTER", "UNDO"]]
-    lines = [f"Account: customer {customer_id}  (all {len(rows)} operations listed below, none omitted)",
+    lines = [f"Account: customer {mask_id(customer_id)}  (all {len(rows)} operations listed below, none omitted)",
              table(head + rows)]
     d = monthly_delta_micros(plan, before)
     cur = f" {currency}" if currency else ""
@@ -509,6 +635,21 @@ def format_preview(plan, before, customer_id, h, currency=None):
         lines.append(f"Estimated monthly spend effect of budget changes (delta x {MONTH_DAYS}): {d / 1_000_000:+.2f}{cur}")
     else:
         lines.append("Estimated monthly spend effect: none from budgets (no budget change in this plan)")
+    imps = enable_impacts(before)
+    for i in imps:
+        if not i.get("found"):
+            lines.append(f"ENABLE impact: campaign {i['campaign_id']} not readable; the spend it can unlock is UNKNOWN")
+        elif i.get("budget_period") != "DAILY":
+            lines.append(f"ENABLE impact: campaign {i['campaign_id']} {i['campaign_name']} (now {i['campaign_status']}) "
+                         f"has a {i['budget_period']} budget; the monthly maximum cannot be computed")
+        else:
+            shared = " (shared budget)" if i.get("budget_shared") else ""
+            lines.append(f"ENABLE impact: campaign {i['campaign_id']} {i['campaign_name']} (now {i['campaign_status']}) "
+                         f"daily budget {money(i['daily_budget_micros'])}{shared}: up to "
+                         f"{i['daily_budget_micros'] * MONTH_DAYS / 1_000_000:.2f}{cur} a month once it can run "
+                         f"(daily x {MONTH_DAYS})")
+    if imps:
+        lines.append(f"Max monthly spend unlocked by the enables in this plan: {monthly_unlocked_micros(before) / 1_000_000:.2f}{cur}")
     lines.append(f"planHash: {h}")
     return "\n".join(lines)
 
@@ -543,8 +684,10 @@ def preview(ctx, plan_path, plan=None, out=print):
     validate_plan(plan, ctx.cid)
     before = read_before(ctx, plan)
     mops = build_mutate_ops(ctx, plan, before)
+    # validate_only changes nothing, so a transient error may be retried here.
     with_backoff(lambda: ctx.ga.mutate(request={"customer_id": ctx.cid, "mutate_operations": mops,
-                                                "partial_failure": False, "validate_only": True}))
+                                                "partial_failure": False, "validate_only": True},
+                                       timeout=MUTATE_TIMEOUT))
     h = plan_hash(ctx.cid, plan, before)
     text = format_preview(plan, before, ctx.cid, h, _currency(ctx))
     out(text)
@@ -552,8 +695,9 @@ def preview(ctx, plan_path, plan=None, out=print):
     pp, _ = _paths(plan_path)
     with open(pp, "w", encoding="utf-8") as fh:
         json.dump({"planHash": h, "customerId": ctx.cid, "plan": plan, "before": before,
-                   "validateOnly": "ok", "estimatedMonthlySpendDelta":
-                   monthly_delta_micros(plan, before) / 1_000_000}, fh, indent=2, ensure_ascii=False)
+                   "validateOnly": "ok", "estimatedMonthlySpendDelta": monthly_delta_micros(plan, before) / 1_000_000,
+                   "maxMonthlySpendUnlocked": monthly_unlocked_micros(before) / 1_000_000},
+                  fh, indent=2, ensure_ascii=False)
     out(f"wrote {pp}")
     return h
 
@@ -588,6 +732,31 @@ def _result_resources(resp, n):
     return out
 
 
+def _write_json(path, data):
+    with open(path, "w", encoding="utf-8") as fh:
+        json.dump(data, fh, indent=2, ensure_ascii=False)
+
+
+def _state_unknown(out, undo, up, reason, resources=(), request_id=None):
+    """Loud block + record of everything known, then exit code 4. The mutate is never retried."""
+    created = [r for r in resources if r]
+    undo.update({"state": "UNKNOWN", "reason": reason, "created_resources": created, "request_id": request_id})
+    _write_json(up, undo)
+    out("=" * 70)
+    out("STATE UNKNOWN - the change MAY HAVE BEEN APPLIED")
+    out(f"Reason: {mask_text(reason)}")
+    if request_id:
+        out(f"Google request id: {request_id}")
+    if created:
+        out("Created resources known so far: " + ", ".join(mask_text(r) for r in created))
+    out("Do this before anything else: re-read the affected entities with `gads query` "
+        "(status, budget, keywords) and compare with the preview.")
+    out("Do NOT run --execute again for this plan and do not retry the change blindly.")
+    out(f"Everything known was written to {up}")
+    out("=" * 70)
+    raise StateUnknownError(reason)
+
+
 def execute(ctx, plan_path, approved_hash, out=print):
     plan = load_plan(plan_path)
     validate_plan(plan, ctx.cid)
@@ -596,32 +765,52 @@ def execute(ctx, plan_path, approved_hash, out=print):
     before = read_before(ctx, plan)
     h = plan_hash(ctx.cid, plan, before)
     if h != approved_hash:
-        raise RefusedError("REFUSED: approved hash does not match the current plan + live state. "
+        raise RefusedError("approved hash does not match the current plan + live state. "
                            f"Approved {approved_hash[:12]}..., now {h[:12]}.... Cause: {_drift_report(plan_path, plan, before)}. "
                            "Run a new preview and get a new approval.")
     mops = build_mutate_ops(ctx, plan, before)
     _, up = _paths(plan_path)
     undo = undo_plan(plan, before)
-    with open(up, "w", encoding="utf-8") as fh:
-        json.dump(undo, fh, indent=2, ensure_ascii=False)
+    undo.update({"state": "executing", "planHash": h})
+    _write_json(up, undo)
     # One batch, partial failure off: all-or-nothing. Never retried (creates are not idempotent).
-    resp = ctx.ga.mutate(request={"customer_id": ctx.cid, "mutate_operations": mops, "partial_failure": False})
+    try:
+        resp = ctx.ga.mutate(request={"customer_id": ctx.cid, "mutate_operations": mops, "partial_failure": False},
+                             timeout=MUTATE_TIMEOUT)
+    except (Exception, KeyboardInterrupt) as exc:  # noqa: BLE001
+        rid = getattr(exc, "request_id", None)
+        if isinstance(exc, Exception) and rejected_by_google(exc):
+            undo.update({"state": "NOT APPLIED (rejected by Google)", "request_id": rid})
+            _write_json(up, undo)
+            out("Google rejected the whole batch (partial failure is off): nothing was changed."
+                + (f" Request id: {rid}" if rid else ""))
+            raise
+        _state_unknown(out, undo, up, f"the mutate call ended without a clear answer ({type(exc).__name__}: "
+                                      f"{mask_text(str(exc))[:200]})", request_id=rid)
     resources = _result_resources(resp, len(mops))
-    after = read_before(ctx, plan)  # re-read every changed entity
+    try:
+        after = read_before(ctx, plan)  # re-read every changed entity
+    except Exception as exc:  # noqa: BLE001
+        _state_unknown(out, undo, up, "the mutate call returned success but the read-back failed "
+                                      f"({type(exc).__name__}: {mask_text(str(exc))[:200]})", resources)
     rows, ok_all = [], True
     for i, (op, a) in enumerate(zip(plan["operations"], after), 1):
-        exp = KINDS[op["kind"]]["expected"](op)
+        h_ = KINDS[op["kind"]]
+        exp = h_["expected"](op)
         ok = all(a.get(k) == v for k, v in exp.items())
         ok_all &= ok
-        ent, field, was, will = KINDS[op["kind"]]["describe"](op, before[i - 1])
-        shown = a.get("status") if field == "status" else (money(a.get("amount_micros")) if field == "daily budget"
-                else (money(a.get("cpc_bid_micros")) if field == "cpc bid" else ("present" if a.get("found") else "MISSING")))
+        ent, field, was, will = h_["describe"](op, before[i - 1])
+        if "shown" in h_:
+            shown = h_["shown"](op, a)
+        else:
+            shown = a.get("status") if field == "status" else (money(a.get("amount_micros")) if field == "daily budget"
+                    else (money(a.get("cpc_bid_micros")) if field == "cpc bid" else ("present" if a.get("found") else "MISSING")))
         rows.append([str(i), ent, field, str(was), str(will), str(shown), "verified" if ok else "MISMATCH",
-                     resources[i - 1] if i - 1 < len(resources) else ""])
+                     mask_text(resources[i - 1]) if i - 1 < len(resources) else ""])
     out(table([["#", "entity", "field", "BEFORE", "APPROVED", "AFTER (read back)", "state", "resource"]] + rows))
-    undo["created_resources"] = [r for op, r in zip(plan["operations"], resources) if op["kind"] in CREATE_KINDS and r]
-    with open(up, "w", encoding="utf-8") as fh:
-        json.dump(undo, fh, indent=2, ensure_ascii=False)
+    undo.update({"state": "applied" if ok_all else "applied, READBACK MISMATCH", "applied_resources": resources,
+                 "created_resources": [r for op, r in zip(plan["operations"], resources) if op["kind"] in CREATE_KINDS and r]})
+    _write_json(up, undo)
     out(f"undo plan: {up}")
     if not ok_all:
         out("READBACK MISMATCH: stop, do not continue with other batches, report to the owner.")

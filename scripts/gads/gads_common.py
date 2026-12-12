@@ -6,6 +6,8 @@ import csv
 import enum
 import io
 import json
+import logging
+import math
 import os
 import random
 import re
@@ -37,7 +39,24 @@ class ConfigError(Exception):
 
 
 class RefusedError(Exception):
-    """A safety refusal (drift, bad plan, limit). Exit code 3."""
+    """A safety refusal (drift, limit). Exit code 3."""
+
+
+class PlanError(RefusedError):
+    """The plan file is missing, unreadable or invalid. Exit code 3, printed as PLAN ERROR."""
+
+
+class ClientError(Exception):
+    """The Google Ads client could not be built from the given credentials (malformed key etc.)."""
+
+
+class StateUnknownError(Exception):
+    """The mutate call may or may not have been applied. Exit code 4."""
+
+
+EXIT_OK, EXIT_CONFIG, EXIT_API, EXIT_REFUSED, EXIT_STATE_UNKNOWN = 0, 1, 2, 3, 4
+READ_TIMEOUT = 60.0      # seconds per read / search page / planner request
+MUTATE_TIMEOUT = 120.0   # seconds for the one executing mutate
 
 
 def pick_route(env=None):
@@ -98,6 +117,7 @@ def make_client(env=None):
     Returns (client, customer_id). The route used is available via pick_route(env)."""
     from google.ads.googleads.client import GoogleAdsClient
     cfg, customer_id, _route, sa_json = build_config(env)
+    register_customer(customer_id)
     path = None
     try:
         if sa_json is not None:
@@ -107,9 +127,56 @@ def make_client(env=None):
                 fh.write(sa_json)
             cfg["json_key_file_path"] = path
         return GoogleAdsClient.load_from_dict(cfg), customer_id
+    except (ValueError, KeyError, TypeError) as exc:  # e.g. a service-account JSON with a broken private key
+        raise ClientError(f"the credentials could not be used to build the client ({type(exc).__name__}): the "
+                          f"{'service-account key' if _route == ROUTE_SA else 'OAuth values'} look malformed or "
+                          "incomplete. The owner must provide a fresh, complete credential. Nothing was changed.")
     finally:
         if path and os.path.exists(path):
             os.remove(path)
+
+
+_KNOWN_CUSTOMERS = set()
+
+
+def register_customer(cid):
+    """Remember the configured customer id so every printed line can mask it."""
+    _KNOWN_CUSTOMERS.add(cid)
+
+
+def mask_id(cid):
+    cid = re.sub(r"\D", "", str(cid or ""))
+    return "..." + cid[-4:] if cid else ""
+
+
+def mask_text(text):
+    """Mask full customer ids in text that is printed (resource names, SDK messages): keep the last 4 digits."""
+    text = str(text)
+    for cid in _KNOWN_CUSTOMERS:
+        for form in (cid, f"{cid[:3]}-{cid[3:6]}-{cid[6:]}"):
+            text = text.replace(form, mask_id(cid))
+    return re.sub(r"customers/(\d{6})(\d{4})", r"customers/...\2", text)
+
+
+_SILENCER = {"handler": None}
+
+
+def silence_sdk_logging(verbose=False):
+    """The SDK logs full requests and fault payloads (with the unmasked customer id) to stderr.
+    Default: nothing from the SDK loggers. --verbose turns them on (ids are then NOT masked)."""
+    lg = logging.getLogger("google.ads.googleads")
+    if _SILENCER["handler"] is not None:
+        lg.removeHandler(_SILENCER["handler"])
+    if verbose:
+        h = logging.StreamHandler(sys.stderr)
+        lg.setLevel(logging.INFO)
+        lg.propagate = True
+    else:
+        h = logging.NullHandler()
+        lg.setLevel(logging.ERROR)
+        lg.propagate = False
+    lg.addHandler(h)
+    _SILENCER["handler"] = h
 
 
 def sdk_version():
@@ -123,77 +190,167 @@ def sdk_version():
 # ---------------------------------------------------------------------------
 # Errors and backoff
 # ---------------------------------------------------------------------------
+def error_codes(exc):
+    """Set of upper-case API error code NAMES on a GoogleAdsException-like object (e.g. ACTION_NOT_PERMITTED).
+    Works for proto-plus failures (use_proto_plus) and for raw protobuf ones."""
+    names = set()
+    failure = getattr(exc, "failure", None)
+    for err in list(getattr(failure, "errors", []) or []):
+        code = getattr(err, "error_code", None)
+        if code is None:
+            continue
+        try:
+            pb = getattr(code, "_pb", code)
+            kind = pb.WhichOneof("error_code")
+            number = getattr(pb, kind)
+            enum_type = pb.DESCRIPTOR.fields_by_name[kind].enum_type
+            names.add(enum_type.values_by_number[int(number)].name.upper())
+        except Exception:  # noqa: BLE001
+            names.update(re.findall(r"[A-Z][A-Z0-9_]{3,}", str(code)))
+    return names
+
+
+def grpc_status_name(exc):
+    """'DEADLINE_EXCEEDED', 'UNAVAILABLE', ... when the exception carries a gRPC status, else ''."""
+    for holder in (getattr(exc, "error", None), getattr(exc, "call", None), exc):
+        try:
+            return str(holder.code().name).upper()
+        except Exception:  # noqa: BLE001
+            continue
+    return ""
+
+
 def error_blob(exc):
     """Upper-case text with everything useful about an exception, incl. API error code names."""
     parts = [type(exc).__name__, str(exc)]
     failure = getattr(exc, "failure", None)
     for err in list(getattr(failure, "errors", []) or []):
         parts.append(getattr(err, "message", "") or "")
-        code = getattr(err, "error_code", None)
-        if code is None:
-            continue
-        try:
-            kind = code.WhichOneof("error_code")
-            val = getattr(code, kind)
-            parts.append(f"{kind} {getattr(val, 'name', val)}")
-        except Exception:
-            parts.append(str(code))
-    call = getattr(exc, "error", None)
-    try:
-        parts.append(str(call.code()))
-    except Exception:
-        pass
+    parts.extend(sorted(error_codes(exc)))
+    parts.append(grpc_status_name(exc))
     return " ".join(str(p) for p in parts).upper()
 
 
-RATE_TOKENS = ("RESOURCE_EXHAUSTED", "RESOURCE_TEMPORARILY_EXHAUSTED", "RATE_EXCEEDED", "QUOTA_ERROR")
+def _has(blob, *names):
+    return any(re.search(r"(?<![A-Z0-9_])" + re.escape(n) + r"(?![A-Z0-9_])", blob) for n in names)
 
 
-def is_rate_error(exc):
+# Never retried: quota that retrying cannot fix, and anything about who may do what.
+NO_RETRY_TOKENS = ("ACCESS_PROHIBITED", "EXCESSIVE_LONG_TERM_QUERY_RESOURCE_CONSUMPTION", "DAILY", "PER DAY",
+                   "PERMISSION_DENIED", "USER_PERMISSION_DENIED", "AUTHENTICATION_ERROR", "AUTHORIZATION_ERROR",
+                   "ACTION_NOT_PERMITTED", "DEVELOPER_TOKEN_NOT_APPROVED", "UNAUTHENTICATED", "INVALID_GRANT")
+TRANSIENT_RATE = ("RESOURCE_TEMPORARILY_EXHAUSTED", "RESOURCE_EXHAUSTED", "RATE_EXCEEDED",
+                  "EXCESSIVE_SHORT_TERM_QUERY_RESOURCE_CONSUMPTION")
+TRANSIENT_TRANSPORT = ("UNAVAILABLE", "SERVICEUNAVAILABLE")
+TRANSIENT_DEADLINE = ("DEADLINE_EXCEEDED", "DEADLINEEXCEEDED")
+
+
+def is_transient(exc, reads=True):
+    """True only for errors where waiting and asking again is right: per-minute rate limits and UNAVAILABLE;
+    DEADLINE_EXCEEDED only for reads (`reads=True`), because a timed-out write may have been applied."""
     blob = error_blob(exc)
-    return any(t in blob for t in RATE_TOKENS)
+    if _has(blob, *NO_RETRY_TOKENS) or "DAILY" in blob:
+        return False
+    if _has(blob, *TRANSIENT_RATE) or _has(blob, *TRANSIENT_TRANSPORT):
+        return True
+    return reads and _has(blob, *TRANSIENT_DEADLINE)
+
+
+def is_rate_error(exc):  # kept name: used by tests and callers
+    return is_transient(exc, reads=True)
+
+
+AMBIGUOUS_CODES = ("INTERNAL_ERROR", "TRANSIENT_ERROR", "UNKNOWN", "DEADLINE_EXCEEDED", "UNAVAILABLE")
+
+
+def rejected_by_google(exc):
+    """True when Google answered with a definite API error for the whole batch (nothing applied, because
+    partial_failure is off). False for timeouts, network/transport failures, internal/transient errors and
+    anything without an API error payload: those may have been applied."""
+    failure = getattr(exc, "failure", None)
+    if not list(getattr(failure, "errors", []) or []):
+        return False
+    codes = error_codes(exc)
+    if not codes or any(c in AMBIGUOUS_CODES for c in codes):
+        return False
+    return grpc_status_name(exc) not in ("DEADLINE_EXCEEDED", "UNAVAILABLE", "UNKNOWN", "INTERNAL", "CANCELLED")
+
+
+def is_auth_error(exc):
+    if isinstance(exc, ClientError):
+        return True
+    blob = error_blob(exc)
+    if "GOOGLEAUTHERROR" in blob or "REFRESHERROR" in blob or "TRANSPORTERROR" in blob:
+        return True
+    return _has(blob, "INVALID_GRANT", "UNAUTHENTICATED")
 
 
 def explain_error(exc):
-    """Plain-language cause for the common failures; falls back to the raw message."""
+    """Plain-language cause for the common failures; falls back to the (masked) raw message."""
+    if isinstance(exc, ClientError):
+        return str(exc)
     blob = error_blob(exc)
-    if "INVALID_GRANT" in blob:
+    if _has(blob, "INVALID_GRANT") or "REFRESHERROR" in blob:
+        if pick_route() == ROUTE_SA and not _has(blob, "REFRESH_TOKEN"):
+            return ("invalid_grant: Google refused the service-account key (key deleted or disabled, wrong JSON, or "
+                    "the machine clock is off by minutes). The owner must create a new key for the service account "
+                    f"and update {SERVICE_ACCOUNT_ENV}. Nothing was changed.")
         return ("invalid_grant: the OAuth refresh token expired or was revoked. The owner must re-authorize. "
                 "If the OAuth app is in Testing mode, tokens expire after 7 days: publish the app to Production. "
                 f"Or switch to the service-account route (set {SERVICE_ACCOUNT_ENV}).")
+    if "TRANSPORTERROR" in blob or isinstance(exc, (ConnectionError, TimeoutError)) or "SERVICEUNAVAILABLE" in blob:
+        return ("Network problem while contacting Google (no answer or no route). Nothing was confirmed: "
+                "retry later; if this was an execute, re-read the account before anything else.")
+    if "GOOGLEAUTHERROR" in blob:
+        return (f"Google authentication failed ({type(exc).__name__}): the credentials could not be used. "
+                "Check that the service-account JSON / OAuth values are complete and current.")
     if "EXPLORER ACCESS" in blob:
-        return ("Not allowed for use with Explorer access: this call (Keyword Planner) needs Basic access on the "
-                "developer token. The owner must apply for Basic access in the Google Ads API Center.")
-    if "DEVELOPER_TOKEN_NOT_APPROVED" in blob or "EXPLORER" in blob:
+        return ("Not allowed for use with Explorer access: Keyword Planner methods are not available at Explorer "
+                "level at all and need Basic access on the developer token. The owner must apply for Basic access "
+                "in the Google Ads API Center.")
+    if _has(blob, "DEVELOPER_TOKEN_NOT_APPROVED") or "EXPLORER" in blob:
         return ("Developer token access level: the token is not approved for this account "
                 "(test/explorer level). The owner must apply for a higher access level (Basic) in the API Center.")
-    if "USER_PERMISSION_DENIED" in blob:
+    if _has(blob, "USER_PERMISSION_DENIED"):
         return ("USER_PERMISSION_DENIED: the authorizing Google user cannot access this customer. "
                 f"Check {CUSTOMER_ID_ENV}, or set {LOGIN_CUSTOMER_ID_ENV} to the manager account that owns the link.")
-    if "ACTION_NOT_PERMITTED" in blob:
+    if _has(blob, "ACTION_NOT_PERMITTED_FOR_SUSPENDED_ACCOUNT"):
+        return ("ACTION_NOT_PERMITTED_FOR_SUSPENDED_ACCOUNT: the Google Ads account is suspended, so changes are "
+                "refused for every login. Nothing was changed. Only the owner can resolve the suspension with Google.")
+    if _has(blob, "ACTION_NOT_PERMITTED"):
         return ("ACTION_NOT_PERMITTED: this login has read-only access to the account, so changes are refused. "
                 "The owner must raise its role in Google Ads (Admin > Access and security) to Standard "
                 "for the service-account email (or the OAuth user). Nothing was changed.")
-    if any(t in blob for t in RATE_TOKENS):
-        return "RESOURCE_EXHAUSTED: rate or daily quota limit hit (Explorer access is about 2,880 operations a day). Wait, batch more."
-    if "REQUESTED_METRICS_FOR_MANAGER" in blob:
+    if _has(blob, "ACCESS_PROHIBITED"):
+        return "ACCESS_PROHIBITED: this developer token or account may not use this API method. Retrying will not help."
+    if _has(blob, "EXCESSIVE_LONG_TERM_QUERY_RESOURCE_CONSUMPTION"):
+        return ("EXCESSIVE_LONG_TERM_QUERY_RESOURCE_CONSUMPTION: this query used too much over time. "
+                "Narrow the date range or the columns; retrying the same query will not help.")
+    if "DAILY" in blob and _has(blob, *TRANSIENT_RATE):
+        return ("RESOURCE_EXHAUSTED: the daily quota is used up (Explorer access allows 2,880 operations a day, "
+                "Basic 15,000). Retrying today will not help.")
+    if _has(blob, *TRANSIENT_RATE):
+        return "RESOURCE_EXHAUSTED: per-minute rate limit hit. Wait and batch more."
+    if _has(blob, "REQUESTED_METRICS_FOR_MANAGER"):
         return "Metrics were requested from a manager account: query the client account instead."
-    return f"{type(exc).__name__}: {str(exc)[:500]}"
+    if _has(blob, "CUSTOMER_NOT_FOUND"):
+        return f"CUSTOMER_NOT_FOUND: no such customer id. Check {CUSTOMER_ID_ENV} (10 digits, no manager id)."
+    return mask_text(f"{type(exc).__name__}: {str(exc)[:500]}")
 
 
-def with_backoff(fn, max_retries=5, base=1.0, cap=60.0, sleep=time.sleep, rng=random.random, log=None):
-    """Call fn(); on a rate error retry with exponential backoff + jitter. Other errors raise at once."""
+def with_backoff(fn, max_retries=5, base=1.0, cap=60.0, sleep=time.sleep, rng=random.random, log=None, reads=True):
+    """Call fn(); on a transient error retry with exponential backoff + jitter. Everything else raises at once."""
     attempt = 0
     while True:
         try:
             return fn()
         except Exception as exc:  # noqa: BLE001
-            if not is_rate_error(exc) or attempt >= max_retries:
+            if not is_transient(exc, reads=reads) or attempt >= max_retries:
                 raise
             delay = min(cap, base * (2 ** attempt)) * (0.5 + rng() / 2)
             attempt += 1
             if log:
-                log(f"rate limited, retry {attempt}/{max_retries} in {delay:.1f}s")
+                log(f"transient error, retry {attempt}/{max_retries} in {delay:.1f}s")
             sleep(delay)
 
 
@@ -242,7 +399,7 @@ def run_query(ga, customer_id, gaql, limit_rows=None, max_retries=5, sleep=time.
 
     def go():
         out, truncated = [], False
-        for row in ga.search(customer_id=customer_id, query=gaql):
+        for row in ga.search(customer_id=customer_id, query=gaql, timeout=READ_TIMEOUT):
             if limit_rows is not None and len(out) >= limit_rows:
                 truncated = True
                 break
