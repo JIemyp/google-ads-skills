@@ -14,7 +14,7 @@ The Landing Page Audit skill performs comprehensive evaluations of post-click ex
 
 Technical performance analysis centers on Core Web Vitals — Largest Contentful Paint (LCP), Interaction to Next Paint (INP), and Cumulative Layout Shift (CLS). Google uses these metrics as direct signals for landing page experience scoring. The skill measures real-world performance across devices, identifies render-blocking resources, analyzes critical rendering paths, and produces actionable speed optimization recommendations with estimated Quality Score impact.
 
-The relevance and CRO layer evaluates message match between ad copy and landing page content, assesses call-to-action clarity and prominence, analyzes form design and friction points, checks mobile responsiveness, evaluates trust signals (reviews, certifications, security indicators), and benchmarks conversion elements against industry-specific best practices. The output is a scored assessment with prioritized improvement recommendations ranked by expected conversion rate impact.
+The relevance and CRO layer evaluates message match between ad copy and landing page content, assesses call-to-action clarity and prominence, analyzes form design and friction points, checks mobile responsiveness, evaluates trust signals (reviews, certifications, security indicators), and checks conversion elements against established landing-page practices (no invented industry benchmarks). The output is a scored assessment with prioritized improvement recommendations ranked by expected conversion rate impact.
 
 ## Use When
 
@@ -73,6 +73,9 @@ flowchart TD
 ```
 
 ## Implementation
+
+
+> The code blocks below are illustrative sketches of the logic, not scripts to run: functions they call that fetch data do not exist here. Get the data with `gads` (see `google-ads-connection`) and apply the logic to it. Numeric thresholds in them are examples, not benchmarks.
 
 Core Web Vitals and technical performance analysis:
 

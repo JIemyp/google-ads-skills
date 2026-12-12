@@ -89,6 +89,9 @@ flowchart TD
 
 ## Implementation
 
+
+> The code blocks below are illustrative sketches of the logic, not scripts to run: functions they call that fetch data do not exist here. Get the data with `gads` (see `google-ads-connection`) and apply the logic to it. Numeric thresholds in them are examples, not benchmarks.
+
 Funnel-based audience segmentation and remarketing architecture:
 
 ```javascript
