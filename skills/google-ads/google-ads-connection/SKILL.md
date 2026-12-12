@@ -66,6 +66,7 @@ Keyword Planner is rate limited, and Explorer-level developer tokens get about 2
 | `DEVELOPER_TOKEN_NOT_APPROVED` with "not allowed for use with Explorer access" | The token has Explorer access, which cannot use Keyword Planner | The owner applies for Basic access in API Center. Until then, use exports |
 | `DEVELOPER_TOKEN_NOT_APPROVED` (other) | The token only works on test accounts | Apply for a higher access level in API Center |
 | `USER_PERMISSION_DENIED` | The service account or Google user cannot reach that customer, or a manager ID is missing | Add the service account as a user on the account. Check `GOOGLE_ADS_CUSTOMER_ID`. For manager access set `GOOGLE_ADS_LOGIN_CUSTOMER_ID` |
+| `ACTION_NOT_PERMITTED` on a change or `gads mutate` preview | The login can read but has a read-only role on the account | Nothing was changed. Tell the owner: in Google Ads, Admin > Access and security, set the service-account email to Standard. Until then deliver changes as a Google Ads Editor CSV |
 | `invalid_grant` (OAuth route) | The refresh token expired or was revoked | The owner must re-authorize. Tokens from an OAuth app still in "Testing" expire after 7 days: publish the app to Production. Or use the service-account route |
 | `REQUESTED_METRICS_FOR_MANAGER` | Metrics were requested from a manager account | Query the client account |
 | `RESOURCE_EXHAUSTED` | Rate or daily quota | Wait, request fewer rows or fewer seeds. The CLI already retries with backoff |

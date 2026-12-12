@@ -543,8 +543,8 @@ def preview(ctx, plan_path, plan=None, out=print):
     validate_plan(plan, ctx.cid)
     before = read_before(ctx, plan)
     mops = build_mutate_ops(ctx, plan, before)
-    with_backoff(lambda: ctx.ga.mutate(customer_id=ctx.cid, mutate_operations=mops,
-                                       partial_failure=False, validate_only=True))
+    with_backoff(lambda: ctx.ga.mutate(request={"customer_id": ctx.cid, "mutate_operations": mops,
+                                                "partial_failure": False, "validate_only": True}))
     h = plan_hash(ctx.cid, plan, before)
     text = format_preview(plan, before, ctx.cid, h, _currency(ctx))
     out(text)
@@ -605,7 +605,7 @@ def execute(ctx, plan_path, approved_hash, out=print):
     with open(up, "w", encoding="utf-8") as fh:
         json.dump(undo, fh, indent=2, ensure_ascii=False)
     # One batch, partial failure off: all-or-nothing. Never retried (creates are not idempotent).
-    resp = ctx.ga.mutate(customer_id=ctx.cid, mutate_operations=mops, partial_failure=False)
+    resp = ctx.ga.mutate(request={"customer_id": ctx.cid, "mutate_operations": mops, "partial_failure": False})
     resources = _result_resources(resp, len(mops))
     after = read_before(ctx, plan)  # re-read every changed entity
     rows, ok_all = [], True

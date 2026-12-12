@@ -367,3 +367,9 @@ def test_oauth_route_uses_no_key_file(monkeypatch):
 def test_explorer_access_error_maps_to_basic_access():
     msg = C.explain_error(Exception("DEVELOPER_TOKEN_NOT_APPROVED: not allowed for use with Explorer access"))
     assert "Basic access" in msg
+
+
+def test_action_not_permitted_is_explained():
+    import gads_common as C
+    msg = C.explain_error(Exception("authorization_error: ACTION_NOT_PERMITTED"))
+    assert msg.startswith("ACTION_NOT_PERMITTED") and "Standard" in msg

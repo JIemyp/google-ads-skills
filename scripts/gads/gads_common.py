@@ -170,6 +170,10 @@ def explain_error(exc):
     if "USER_PERMISSION_DENIED" in blob:
         return ("USER_PERMISSION_DENIED: the authorizing Google user cannot access this customer. "
                 f"Check {CUSTOMER_ID_ENV}, or set {LOGIN_CUSTOMER_ID_ENV} to the manager account that owns the link.")
+    if "ACTION_NOT_PERMITTED" in blob:
+        return ("ACTION_NOT_PERMITTED: this login has read-only access to the account, so changes are refused. "
+                "The owner must raise its role in Google Ads (Admin > Access and security) to Standard "
+                "for the service-account email (or the OAuth user). Nothing was changed.")
     if any(t in blob for t in RATE_TOKENS):
         return "RESOURCE_EXHAUSTED: rate or daily quota limit hit (Explorer access is about 2,880 operations a day). Wait, batch more."
     if "REQUESTED_METRICS_FOR_MANAGER" in blob:

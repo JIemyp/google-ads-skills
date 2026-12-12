@@ -44,9 +44,13 @@ class FakeGA:
         self.search_calls.append(query)
         return [nested(r) for r in self.responder(query)]
 
-    def mutate(self, customer_id, mutate_operations, partial_failure, validate_only=False):
-        self.mutate_calls.append(dict(n=len(mutate_operations), partial_failure=partial_failure,
-                                      validate_only=validate_only, ops=mutate_operations))
+    def mutate(self, request=None, *, customer_id=None, mutate_operations=None):
+        # Same shape as the real GoogleAdsServiceClient.mutate: partial_failure and
+        # validate_only exist only on the request, never as keyword arguments.
+        assert request is not None and customer_id is None and mutate_operations is None
+        ops = request["mutate_operations"]
+        self.mutate_calls.append(dict(n=len(ops), partial_failure=request.get("partial_failure"),
+                                      validate_only=request.get("validate_only", False), ops=ops))
         return SimpleNamespace(mutate_operation_responses=[])
 
 
