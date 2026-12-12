@@ -1,3 +1,9 @@
+> **Handoff adaptation.** This fork runs the Google Ads skills on the Handoff agent platform.
+> Agents have no MCP servers: data comes from the `scripts/gads/` CLI (official `google-ads` SDK), run as
+> `handoff-with <secret names> -- gads <subcommand>`. Changes to an account go only through `google-ads-write`
+> (exact preview, recorded owner approval, hash-checked execute, PAUSED creates, bulk via Editor CSV).
+> Added skills: `google-ads-preflight`, `search-terms-cleanup`, `google-ads-team-checklist`; `google-ads-mcp` became `google-ads-connection`. See [HANDOFF.md](HANDOFF.md) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Original work and credit: itallstartedwithaidea/agent-skills (MIT).
+
 <p align="center">
   <img src="assets/images/hero-banner.png" alt="Agent Skills — 87 production-ready skills for AI-powered Google Ads management" width="800">
 </p>
