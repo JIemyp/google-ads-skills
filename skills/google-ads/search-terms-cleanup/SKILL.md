@@ -43,7 +43,7 @@ Broad and phrase match show ads on searches nobody chose. Some of them are peopl
 Pull the four tables for the same dates (replace the dates), each with:
 
 ```bash
-handoff-with GOOGLE_SERVICE_ACCOUNT_JSON,GREESPI_ADS_DEVELOPER_TOKEN,GOOGLE_ADS_CUSTOMER_ID -- "${CLAUDE_PLUGIN_ROOT}/scripts/gads/gads" query --file q.sql --format csv --out terms.csv
+handoff-with GREESPI_ADS_SERVICE_ACCOUNT_JSON,GREESPI_ADS_DEVELOPER_TOKEN,GOOGLE_ADS_CUSTOMER_ID -- "${CLAUDE_PLUGIN_ROOT}/scripts/gads/gads" query --file q.sql --format csv --out terms.csv
 ```
 
 ```sql

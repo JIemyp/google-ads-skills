@@ -301,7 +301,7 @@ def test_editor_rejects_enabled_and_bad_match_per_row():
 
 
 # ------------------------------------------------------------------ auth route
-SA_ENV = {"GOOGLE_SERVICE_ACCOUNT_JSON": SA_JSON, "GREESPI_ADS_DEVELOPER_TOKEN": "dev-token-FAKE",
+SA_ENV = {"GREESPI_ADS_SERVICE_ACCOUNT_JSON": SA_JSON, "GREESPI_ADS_DEVELOPER_TOKEN": "dev-token-FAKE",
           "GOOGLE_ADS_CUSTOMER_ID": "123-456-7890"}
 
 
@@ -314,10 +314,10 @@ def test_route_service_account_wins_when_present():
 
 def test_sa_route_missing_names_and_bad_json():
     with pytest.raises(C.ConfigError) as e:
-        C.build_config({"GOOGLE_SERVICE_ACCOUNT_JSON": SA_JSON})
+        C.build_config({"GREESPI_ADS_SERVICE_ACCOUNT_JSON": SA_JSON})
     assert "GREESPI_ADS_DEVELOPER_TOKEN" in str(e.value)
     with pytest.raises(C.ConfigError) as e:
-        C.build_config({**SA_ENV, "GOOGLE_SERVICE_ACCOUNT_JSON": "/path/to/key.json"})
+        C.build_config({**SA_ENV, "GREESPI_ADS_SERVICE_ACCOUNT_JSON": "/path/to/key.json"})
     assert "key.json" not in str(e.value)
 
 

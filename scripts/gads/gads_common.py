@@ -18,10 +18,10 @@ import time
 # ---------------------------------------------------------------------------
 # CONFIG BLOCK: the only place that names the secrets (Greespi account).
 # Default form:
-#   handoff-with GOOGLE_SERVICE_ACCOUNT_JSON,GREESPI_ADS_DEVELOPER_TOKEN,GOOGLE_ADS_CUSTOMER_ID -- gads ...
-# Route choice is deterministic: GOOGLE_SERVICE_ACCOUNT_JSON present -> service account, else OAuth.
+#   handoff-with GREESPI_ADS_SERVICE_ACCOUNT_JSON,GREESPI_ADS_DEVELOPER_TOKEN,GOOGLE_ADS_CUSTOMER_ID -- gads ...
+# Route choice is deterministic: GREESPI_ADS_SERVICE_ACCOUNT_JSON present -> service account, else OAuth.
 # ---------------------------------------------------------------------------
-SERVICE_ACCOUNT_ENV = "GOOGLE_SERVICE_ACCOUNT_JSON"   # JSON CONTENT, not a path
+SERVICE_ACCOUNT_ENV = "GREESPI_ADS_SERVICE_ACCOUNT_JSON"   # JSON CONTENT, not a path
 DEVELOPER_TOKEN_ENV = "GREESPI_ADS_DEVELOPER_TOKEN"
 OAUTH_ENV = {
     "client_id": "GREESPI_ADS_OAUTH_CLIENT_ID",

@@ -80,7 +80,7 @@ flowchart TD
 > The code blocks below are illustrative sketches of the logic, not scripts to run: functions they call that fetch data do not exist here. Get the data with `gads` (see `google-ads-connection`) and apply the logic to it. Numeric thresholds in them are examples, not benchmarks.
 
 > **Data in Handoff:** pull account data read-only with the gads CLI, for example
-> `handoff-with GOOGLE_SERVICE_ACCOUNT_JSON,GREESPI_ADS_DEVELOPER_TOKEN,GOOGLE_ADS_CUSTOMER_ID -- "${CLAUDE_PLUGIN_ROOT}/scripts/gads/gads" query "SELECT ... FROM ..." --format csv --out result.csv`.
+> `handoff-with GREESPI_ADS_SERVICE_ACCOUNT_JSON,GREESPI_ADS_DEVELOPER_TOKEN,GOOGLE_ADS_CUSTOMER_ID -- "${CLAUDE_PLUGIN_ROOT}/scripts/gads/gads" query "SELECT ... FROM ..." --format csv --out result.csv`.
 > Credentials come only from `handoff-with`; see `google-ads-connection`. Deliver findings as task documents or attachments. Any change to the account goes through `google-ads-write`. Keyword Planner data comes from `gads keyword-ideas` (seeds, URL, geo, language) and `gads keyword-metrics`.
 >
 > **Access and limits:** Keyword Planner methods are not allowed at all on an Explorer-level developer token; they need Basic access. Explorer access gives 2,880 operations a day for other calls, Basic gives 15,000 operations a day. `keyword-ideas` takes at most 20 seeds per request; `keyword-metrics` (historical metrics) takes up to 1,000 keywords per request. Both back off on rate limits, so do not repeat identical calls and save partial results.

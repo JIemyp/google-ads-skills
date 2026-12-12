@@ -11,16 +11,16 @@ Fork of itallstartedwithaidea/agent-skills (upstream remote `upstream`), adapted
 Default form, the only one skills use (service-account route):
 
 ```
-handoff-with GOOGLE_SERVICE_ACCOUNT_JSON,GREESPI_ADS_DEVELOPER_TOKEN,GOOGLE_ADS_CUSTOMER_ID -- "${CLAUDE_PLUGIN_ROOT}/scripts/gads/gads" <subcommand> ...
+handoff-with GREESPI_ADS_SERVICE_ACCOUNT_JSON,GREESPI_ADS_DEVELOPER_TOKEN,GOOGLE_ADS_CUSTOMER_ID -- "${CLAUDE_PLUGIN_ROOT}/scripts/gads/gads" <subcommand> ...
 ```
 
 | Name | Meaning |
 |---|---|
-| `GOOGLE_SERVICE_ACCOUNT_JSON` | Service-account JSON content (not a path). Written to a 0600 temp file for client construction and deleted in a `finally` block |
+| `GREESPI_ADS_SERVICE_ACCOUNT_JSON` | Service-account JSON content (not a path). Written to a 0600 temp file for client construction and deleted in a `finally` block |
 | `GREESPI_ADS_DEVELOPER_TOKEN` | Developer token |
 | `GOOGLE_ADS_CUSTOMER_ID` | The one account (10 digits, dashes allowed). No login-customer-id (direct access); optional `GOOGLE_ADS_LOGIN_CUSTOMER_ID` is read if present |
 
-OAuth fallback, used only when `GOOGLE_SERVICE_ACCOUNT_JSON` is absent: `GREESPI_ADS_OAUTH_CLIENT_ID`, `GREESPI_ADS_OAUTH_CLIENT_SECRET`, `GREESPI_ADS_REFRESH_TOKEN` (plus developer token and customer ID). Route choice is deterministic and every command states the route on its header line (stderr; `check` prints it on stdout). The names live in one config block at the top of `scripts/gads/gads_common.py`.
+OAuth fallback, used only when `GREESPI_ADS_SERVICE_ACCOUNT_JSON` is absent: `GREESPI_ADS_OAUTH_CLIENT_ID`, `GREESPI_ADS_OAUTH_CLIENT_SECRET`, `GREESPI_ADS_REFRESH_TOKEN` (plus developer token and customer ID). Route choice is deterministic and every command states the route on its header line (stderr; `check` prints it on stdout). The names live in one config block at the top of `scripts/gads/gads_common.py`.
 
 ## CLI exit codes
 

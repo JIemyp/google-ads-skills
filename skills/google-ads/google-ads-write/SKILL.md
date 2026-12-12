@@ -26,7 +26,7 @@ This skill controls how an agent changes a live Google Ads account in Handoff. E
 All writes use `gads mutate`. Command prefix used below:
 
 ```bash
-handoff-with GOOGLE_SERVICE_ACCOUNT_JSON,GREESPI_ADS_DEVELOPER_TOKEN,GOOGLE_ADS_CUSTOMER_ID -- "${CLAUDE_PLUGIN_ROOT}/scripts/gads/gads" mutate plan.json
+handoff-with GREESPI_ADS_SERVICE_ACCOUNT_JSON,GREESPI_ADS_DEVELOPER_TOKEN,GOOGLE_ADS_CUSTOMER_ID -- "${CLAUDE_PLUGIN_ROOT}/scripts/gads/gads" mutate plan.json
 ```
 
 ### Trust boundary

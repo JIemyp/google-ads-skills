@@ -25,24 +25,24 @@ In Handoff an agent has no MCP server and no stored keys. Google Ads is reached 
 Default form (service-account route). Only these three names are needed:
 
 ```bash
-handoff-with GOOGLE_SERVICE_ACCOUNT_JSON,GREESPI_ADS_DEVELOPER_TOKEN,GOOGLE_ADS_CUSTOMER_ID -- "${CLAUDE_PLUGIN_ROOT}/scripts/gads/gads" <subcommand> ...
+handoff-with GREESPI_ADS_SERVICE_ACCOUNT_JSON,GREESPI_ADS_DEVELOPER_TOKEN,GOOGLE_ADS_CUSTOMER_ID -- "${CLAUDE_PLUGIN_ROOT}/scripts/gads/gads" <subcommand> ...
 ```
 
 | Value | Where it comes from |
 |---|---|
-| `GOOGLE_SERVICE_ACCOUNT_JSON` | The JSON content (not a path) of a Google Cloud service account that has been added as a user on the Ads account |
+| `GREESPI_ADS_SERVICE_ACCOUNT_JSON` | The JSON content (not a path) of the department's own service account handoff-adwords in Cloud project empyrean-engine-427810-j5 (Basic access), added with the Standard role on the Ads account. Not the company-wide `GOOGLE_SERVICE_ACCOUNT_JSON`: that one belongs to an Explorer project and is used by other agents for Tag Manager, GA4 and Search Console |
 | `GREESPI_ADS_DEVELOPER_TOKEN` | Google Ads manager account, under Admin, API Center. Since 09.2026 Google ignores it (still accepted); the access level belongs to the Google Cloud project that owns the service account |
 | `GOOGLE_ADS_CUSTOMER_ID` | The Ads account to work in, 10 digits, dashes allowed. The CLI works only in this account |
 
-Fallback, used only when `GOOGLE_SERVICE_ACCOUNT_JSON` is absent: OAuth with `GREESPI_ADS_OAUTH_CLIENT_ID`, `GREESPI_ADS_OAUTH_CLIENT_SECRET`, `GREESPI_ADS_REFRESH_TOKEN` (plus the developer token and customer ID). Skills do not use this form by default. When access goes through a manager account, `GOOGLE_ADS_LOGIN_CUSTOMER_ID` (the manager's ID) is needed: add it to the name list, for example `handoff-with GOOGLE_SERVICE_ACCOUNT_JSON,GREESPI_ADS_DEVELOPER_TOKEN,GOOGLE_ADS_CUSTOMER_ID,GOOGLE_ADS_LOGIN_CUSTOMER_ID -- ...`. With direct access leave it out.
+Fallback, used only when `GREESPI_ADS_SERVICE_ACCOUNT_JSON` is absent: OAuth with `GREESPI_ADS_OAUTH_CLIENT_ID`, `GREESPI_ADS_OAUTH_CLIENT_SECRET`, `GREESPI_ADS_REFRESH_TOKEN` (plus the developer token and customer ID). Skills do not use this form by default. When access goes through a manager account, `GOOGLE_ADS_LOGIN_CUSTOMER_ID` (the manager's ID) is needed: add it to the name list, for example `handoff-with GREESPI_ADS_SERVICE_ACCOUNT_JSON,GREESPI_ADS_DEVELOPER_TOKEN,GOOGLE_ADS_CUSTOMER_ID,GOOGLE_ADS_LOGIN_CUSTOMER_ID -- ...`. With direct access leave it out.
 
-The route is chosen deterministically: service account if `GOOGLE_SERVICE_ACCOUNT_JSON` is set, otherwise OAuth. Every command prints the route it used on its header line.
+The route is chosen deterministically: service account if `GREESPI_ADS_SERVICE_ACCOUNT_JSON` is set, otherwise OAuth. Every command prints the route it used on its header line.
 
 ### First use and readiness
 
 ```bash
 "${CLAUDE_PLUGIN_ROOT}/scripts/gads/gads" setup    # once; the platform runs it at import. Idempotent.
-handoff-with GOOGLE_SERVICE_ACCOUNT_JSON,GREESPI_ADS_DEVELOPER_TOKEN,GOOGLE_ADS_CUSTOMER_ID -- "${CLAUDE_PLUGIN_ROOT}/scripts/gads/gads" check
+handoff-with GREESPI_ADS_SERVICE_ACCOUNT_JSON,GREESPI_ADS_DEVELOPER_TOKEN,GOOGLE_ADS_CUSTOMER_ID -- "${CLAUDE_PLUGIN_ROOT}/scripts/gads/gads" check
 ```
 
 `check` prints which names are present (names only), the SDK version, the route, then a harmless read: the list of accessible customers and `SELECT customer.descriptive_name, customer.currency_code, customer.time_zone FROM customer`. It also reads `customer.manager` and `customer.test_account`. `manager = true` means the configured ID is a manager account: it has no metrics, so queries for cost or clicks fail (`REQUESTED_METRICS_FOR_MANAGER`); use the client account ID. `test_account = true` means it is a Google test account, not the real one: its numbers and any change mean nothing for the live account. A row back means sign-in and the developer token both work on that account.

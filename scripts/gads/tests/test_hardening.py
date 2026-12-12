@@ -123,7 +123,7 @@ def test_network_failure_while_building_client_is_plain(monkeypatch, capsys):
 
 def test_bad_service_account_key_is_plain_exit_2(monkeypatch, capsys):
     monkeypatch.setattr(gclient.oauth2, "get_credentials", ORIG_GET_CREDENTIALS)
-    monkeypatch.setenv("GOOGLE_SERVICE_ACCOUNT_JSON", SA_JSON)  # real parser rejects the FAKE-KEY private key
+    monkeypatch.setenv("GREESPI_ADS_SERVICE_ACCOUNT_JSON", SA_JSON)  # real parser rejects the FAKE-KEY private key
     monkeypatch.setenv("GREESPI_ADS_DEVELOPER_TOKEN", "dev-token-FAKE")
     monkeypatch.setenv("GOOGLE_ADS_CUSTOMER_ID", "123-456-7890")
     assert gads.main(["check"]) == 2
