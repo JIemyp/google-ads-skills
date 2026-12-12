@@ -95,10 +95,7 @@ Take prices, offers, years in business, ratings and guarantees from the client's
 
 | Platform | Supported |
 |----------|-----------|
-| Claude Code | ✅ |
-| Cursor | ✅ |
-| Codex | ✅ |
-| Gemini | ✅ |
+| Handoff agents (Claude) | Yes |
 
 ## Related Skills
 

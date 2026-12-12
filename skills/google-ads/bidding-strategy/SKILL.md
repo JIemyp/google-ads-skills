@@ -49,11 +49,23 @@ WHERE conversion_action.status = 'ENABLED'
 | Brand terms where being seen is the goal | Target impression share with a CPC cap |
 | Tracking is broken | Fix tracking first. No strategy can work around it |
 
+Then narrow the choice by conversion volume of the goal being bid on, in the last 30 days, and by break-even (all numbers here are rules of thumb, not Google limits):
+
+| Conversions in 30 days | Strategy to test |
+|---|---|
+| Under 15 | No target strategy. Merge into a portfolio with similar campaigns, cut the budget, or pause as a test |
+| 15 to 29 | Maximize conversions or conversion value without a target, or a portfolio. Do not add a target yet |
+| 30 or more | A target CPA or target ROAS is reasonable |
+| Manual CPC with 15 or more, profitable | A smart strategy test; set a target only after 2 weeks of data on it |
+| Manual CPC, loss-making | Check keywords, search terms and the offer first |
+
+A target ROAS must not sit below break-even ROAS (1 / contribution margin, see `google-ads-math`), and a target CPA must stay below break-even CPA. A count-based strategy (Maximize conversions) on a campaign with very different order values ignores value; a value-based strategy is a test, never aimed below break-even.
+
 In Search campaigns the targets are now optional settings inside Maximize conversions and Maximize conversion value. In the API they can appear in either place, so read both.
 
 ### 3. Set the first target from what's happening now
 
-Use the last 30 days after removing days that are still waiting for conversions. Start at or slightly looser than the actual CPA or ROAS. Then move about 10% to 20% at a time, and wait at least two weeks or one conversion cycle between moves. Those are working habits, not Google limits.
+Use the last 30 days after removing days that are still waiting for conversions. Start at or slightly looser than the actual CPA or ROAS. Then move about 10% to 20% at a time, and wait at least two weeks plus the conversion lag between moves. A target moved by more than about 20% at once, or a strategy switch, usually restarts learning. Those are working habits, not Google limits.
 
 ```python
 def next_target_cpa(actual_cpa, goal_cpa, step=0.15):
@@ -82,14 +94,18 @@ WHERE campaign.status = 'ENABLED'
   AND segments.date DURING LAST_30_DAYS
 ```
 
-| Status | What to do |
-|---|---|
-| `LEARNING_*` | Wait. The ending says what restarted it: setting, budget, conversion type |
-| `LIMITED_BY_BUDGET` | If CPA is good, raise the budget. If not, tighten the target |
-| `LIMITED_BY_DATA` | Combine campaigns, use a portfolio strategy, or pick a conversion that happens more often |
-| `LIMITED_BY_CPC_BID_CEILING` | Raise or remove the cap |
-| `LIMITED_BY_INVENTORY` | Not enough searches. Add keywords or widen the match |
-| `MISCONFIGURED_*` | Fix the setting named in the status |
+| Status | Plain words | What to do |
+|---|---|---|
+| `LEARNING_*` | Still adjusting after a launch or change | Do not judge or change it. Wait 2 weeks plus the conversion lag after learning ends. The ending says what restarted it: setting, budget, conversion type |
+| `LIMITED_BY_BUDGET` | The budget stops it bidding on all the traffic it wants | If the campaign makes money, a budget step of 10% or less; if it loses money, never raise the budget (more budget buys more of the same loss) |
+| `LIMITED_BY_DATA` | Too few conversions to learn from | Combine campaigns, use a portfolio strategy, or pick a conversion that happens more often |
+| `LIMITED_BY_CPC_BID_CEILING` | A bid cap holds it back | Raise or remove the cap |
+| `LIMITED_BY_INVENTORY` | Not enough searches | Add keywords or widen the match; more budget will not help |
+| `MISCONFIGURED_*` | The strategy cannot work as set, for example no active conversion action in its goal | Fix the setting named in the status first; no other verdict until then |
+
+A paused or removed campaign gets no strategy advice. If a status is not in this table, quote it and say you have no checked description for it.
+
+Do not judge a strategy until learning has ended, 2 weeks plus the conversion lag have passed since the last change, and the recent days are mature. Where Google Ads offers an experiment for the change, a split test is an option; it is not required.
 
 ### 5. Special cases
 
@@ -112,10 +128,7 @@ WHERE campaign.status = 'ENABLED'
 
 | Platform | Supported |
 |----------|-----------|
-| Claude Code | ✅ |
-| Cursor | ✅ |
-| Codex | ✅ |
-| Gemini | ✅ |
+| Handoff agents (Claude) | Yes |
 
 ## Related Skills
 

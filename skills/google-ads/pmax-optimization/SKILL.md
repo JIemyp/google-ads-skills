@@ -182,6 +182,22 @@ Add up the terms that contain the brand name. If much of the result is brand, ju
 
 Show changes to the user first, through [Safe Google Ads Changes](../google-ads-write/).
 
+### 6. Audit checks
+
+These are questions to test and findings to look at, not verdicts. None has an industry benchmark; do not invent one.
+
+| Check | What to do |
+|---|---|
+| Brand exclusion test | If a separate brand Search campaign exists and the Performance Max campaign has no brand exclusion, run a test: add the exclusion for a fixed 2 to 4 weeks, then compare total brand conversions and cost (Performance Max plus brand Search) before and after. There is no "normal" brand share |
+| Final URL expansion | If it is on with no URL exclusions, Google can pick any page of the site. Look at the landing pages that got spend, then add exclusions for pages that should get no traffic or turn expansion off |
+| Overlap with Search | A search category or term that equals a Search keyword or term shows possible overlap, not proof of double spend: categories group many queries and Google decides which campaign serves a query. Compare which campaign served the matched queries before changing anything |
+| Spend concentration | Show the share of cost held by the top products or asset groups. With no benchmark for a healthy share, report it as information with no verdict |
+| Asset group with zero results | Expected conversions = cost / target cost per result. 1 to under 3: review. 3 or more: pause candidate, after the tracking check and with mature data (rule of thumb: zero by chance is about 37% at 1 expected and about 5% at 3) |
+| Loss against break-even | ROAS below 1 / contribution margin counts as loss-making only with at least 10 mature results; otherwise review |
+| Ad strength | A Poor or Average rating on a spending asset group is worth fixing, not a reason to pause |
+
+Treat the last days of the period as immature (conversion lag) and label verdicts provisional. The search categories report groups queries and may omit some terms; use the Performance Max search terms query for individual queries, and note the channel split is partial.
+
 ## Best Practices
 
 1. Create separate asset groups for distinct product categories or audience segments
@@ -199,10 +215,7 @@ Show changes to the user first, through [Safe Google Ads Changes](../google-ads-
 
 | Platform | Supported |
 |----------|-----------|
-| Claude Code | ✅ |
-| Cursor | ✅ |
-| Codex | ✅ |
-| Gemini | ✅ |
+| Handoff agents (Claude) | Yes |
 
 ## Related Skills
 

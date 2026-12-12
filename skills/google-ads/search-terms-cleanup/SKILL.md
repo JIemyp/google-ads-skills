@@ -61,17 +61,21 @@ FROM campaign WHERE segments.date BETWEEN '2026-01-01' AND '2026-01-30'
 SELECT campaign.name, ad_group.name, ad_group_criterion.keyword.text,
   ad_group_criterion.keyword.match_type, ad_group_criterion.status
 FROM keyword_view WHERE ad_group_criterion.negative = FALSE
+  AND ad_group_criterion.status != 'REMOVED' AND campaign.status != 'REMOVED'
 -- 4a. ad group negatives; 4b. campaign negatives; 4c. shared lists and attachments (file 4)
 SELECT campaign.name, ad_group.name, ad_group_criterion.keyword.text, ad_group_criterion.keyword.match_type
 FROM ad_group_criterion WHERE ad_group_criterion.negative = TRUE AND ad_group_criterion.type = KEYWORD
+  AND ad_group_criterion.status != 'REMOVED' AND campaign.status != 'REMOVED'
 SELECT campaign.name, campaign_criterion.keyword.text, campaign_criterion.keyword.match_type
 FROM campaign_criterion WHERE campaign_criterion.negative = TRUE AND campaign_criterion.type = KEYWORD
+  AND campaign_criterion.status != 'REMOVED' AND campaign.status != 'REMOVED'
 SELECT shared_set.name, shared_criterion.keyword.text, shared_criterion.keyword.match_type
-FROM shared_criterion WHERE shared_set.type = 'NEGATIVE_KEYWORDS'
+FROM shared_criterion WHERE shared_set.type = 'NEGATIVE_KEYWORDS' AND shared_set.status != 'REMOVED'
 SELECT campaign.name, shared_set.name FROM campaign_shared_set WHERE shared_set.type = 'NEGATIVE_KEYWORDS'
+  AND campaign_shared_set.status != 'REMOVED' AND campaign.status != 'REMOVED'
 ```
 
-Run each statement as its own query. Costs come in micros: divide by 1,000,000. Say which account (customer) was read. If a table does not come back, say so in one line, ask for that export and say which checks wait for it. Do not retry in a loop.
+Removed campaigns, criteria, lists and attachments are left out of tables 3 and 4 so a deleted negative or keyword never counts as protection or as a conflict. Keyword and negative text is compared case-insensitively. Run each statement as its own query. Costs come in micros: divide by 1,000,000. Say which account (customer) was read. If a table does not come back, say so in one line, ask for that export and say which checks wait for it. Do not retry in a loop.
 
 ### Step 2. Export mode (owner exports)
 
@@ -86,9 +90,7 @@ All files for the same dates. Menu paths, column names and the inventory format:
 
 Search terms and names can contain personal details. Redact those details before sharing and leave the affected terms out of any import.
 
-
-
-### Step 4. Checks
+### Step 3. Checks
 
 Rules, thresholds and their sources: `references/checks.md`.
 
@@ -147,6 +149,7 @@ Only on mature data with working tracking. Expected conversions = cost / T.
 - 1 to under 3: "review". Show the cost, do not suggest a change (rule of thumb: at 1 expected conversion, zero happens by chance about 37% of the time).
 - 3 or more: "investigate" (rule of thumb: zero by chance about 5%). Check the keyword, the ad, the landing page and tracking. A relevant term is never negated because of this label.
 - A term equal to a keyword is judged at the keyword level: say so and leave it out of the negatives.
+- **Follow-up:** put the "review" and "investigate" terms on a re-check list. After the next 30 mature days, re-pull the same terms (the same `search_term_view` query for the new dates) and see whether they convert. A relevant term is never added as a negative because of this label.
 
 
 #### F. Existing negatives
@@ -189,7 +192,7 @@ If you catch yourself thinking one of these, the finding stays.
 - "It converted once, so make it a keyword": one conversion can be chance. It is "watch".
 - "There is no file for this, so skip it quietly": list it under "What was not checked".
 
-### Step 5. Report
+### Step 4. Report
 
 Verdict first, then tables, then actions. With only the minimal set, skip point 4 and say in point 9 why.
 
@@ -202,11 +205,11 @@ Verdict first, then tables, then actions. With only the minimal set, skip point 
 7. **Held, review and investigate,** with evidence and the next check; out of action rows (paused, too early, equal to a keyword).
 8. **Phrase themes** (check G), marked analysis only.
 9. **What was not checked** and which file would unlock it; hidden spend; immature days.
-10. **Re-check:** the same report for 30 mature days after the change.
+10. **Re-check:** the same report for 30 mature days after the change, and the re-pull of the "review" and "investigate" terms (check E).
 
 Numbers: observed numbers are exact (costs, clicks, conversions, coverage), with the formula shown once. Anything about the future is an order of magnitude: "tens of USD a month", never an exact saving.
 
-### Step 6. Delivery and repeat
+### Step 5. Delivery and repeat
 
 Deliver the report as a task document and the Editor CSV files as task attachments. End with one short next step tied to the findings, using actual names and counts, for example "six exact negatives are ready for owner upload; decide the phrase theme 'jobs' separately". For the Performance Max search categories, a full audit or bid targets, name `pmax-optimization`, `google-ads-audit` or `bidding-strategy`. Repeat weekly on the last 30 mature days as a recurring Handoff task.
 
@@ -216,6 +219,7 @@ Deliver the report as a task document and the Editor CSV files as task attachmen
 - No campaign totals: visible cost only, coverage unknown, and T only if the user gives a target.
 - No conversion data: classify by intent only; no zero-conversion labels.
 - No goal per campaign: ask; until then, hold every term of a campaign whose conversions have no value.
+- Dated rows: separate immature days yourself. Rows segmented by date inside the last conversion-lag days are immature; add them up apart and label every conclusion that rests on them "(provisional)".
 
 ## Platform Compatibility
 
@@ -226,7 +230,7 @@ Deliver the report as a task document and the Editor CSV files as task attachmen
 ## Related Skills
 
 - [Safe Google Ads Changes](../google-ads-write/) - The only route for applying negatives
-- [Search Terms and Negatives](../search-terms-negatives/) - Strategy and match-type background
+- [Search Terms and Negatives](../search-terms-negatives/) - Strategy and match-type background; use it for how to build negative lists, this skill for the exact rows to propose from a real report
 - [Google Ads Connection](../google-ads-connection/) - Access and errors
 
 ## Keywords

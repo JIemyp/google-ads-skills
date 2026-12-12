@@ -26,9 +26,10 @@ This skill does the arithmetic behind Google Ads decisions. It works from number
 |---|---|
 | CPA | cost / conversions |
 | ROAS | conversion value / cost |
-| Break-even ROAS | 1 / profit margin |
-| Break-even CPA, sales | order value x profit margin |
-| Break-even CPA, leads | customer value x profit margin x share of leads that become customers |
+| Break-even ROAS | 1 / contribution margin |
+| Break-even CPA, sales | order value x contribution margin |
+| Break-even CPA, leads | customer value x contribution margin x share of leads that become customers |
+| Contribution after ads | conversion value x contribution margin - cost |
 | Clicks from a budget | budget / CPC |
 | Monthly budget | daily budget x 30.4 |
 | Impressions you could have had | impressions / impression share |
@@ -37,7 +38,7 @@ This skill does the arithmetic behind Google Ads decisions. It works from number
 from math import erf, sqrt
 
 def break_even(order_value, margin, close_rate=1.0):
-    """margin and close_rate are between 0 and 1. Use close_rate for lead generation."""
+    """margin is the contribution margin, close_rate is between 0 and 1. Use close_rate for lead generation."""
     return {"cpa": order_value * margin * close_rate, "roas": 1 / margin}
 
 def forecast(daily_budget, cpc, conversion_rate, days=30.4):
@@ -68,20 +69,24 @@ print(could_be_chance(1000, 30, 1000, 42))  # 0.15, so it could be chance
 
 ## Best Practices
 
-- Use profit margin after product cost, shipping and fees. Ask which margin the user has given you.
+- Use contribution margin before ads, never gross margin: (net revenue - cost of goods - shipping and fulfilment - payment fees - returns, discounts and other variable costs) / net revenue. Ask which margin the user has given you. If only gross margin is known, say break-even is understated.
+- Conversion value is what the tag sends. If it includes tax or is recorded before refunds, ROAS is inflated and break-even looks easier to reach than it is. Check that the value basis matches the margin basis, or state the assumption next to the result.
 - Set the target CPA below break-even. At break-even the ads make nothing.
 - Extra budget usually costs more per conversion than the spend before it. Show a second case with CPA 20% to 30% higher, and say that range is an assumption.
 - Impression share estimates assume the missed searches would perform like the ones you got. They often don't.
+- Pacing (the `pacing` function above is only a rough check). For a real month-to-date check, work like this:
+  - Scope: an explicit list of campaign IDs, including campaigns that spent early in the month and are now paused. Do not infer the list from the data.
+  - Use closed days only, in the account's time zone. Drop today and anything after the cutoff.
+  - Require one row per campaign per closed day. Do not fill missing days with zero; an absent day, a duplicate row or a foreign currency is a data problem to fix. A verified zero is valid.
+  - If the data does not reconcile, name the dates and campaigns affected and withhold the total and the pace.
+  - All budgets read from the API are daily; monthly = daily x 30.4 is only an estimate. Straight-line pacing ignores weekday patterns and planned spikes; it predicts nothing and does not prescribe a budget change.
 - The chance test needs whole conversions and at least a handful on each side. Don't check daily and stop on the first good result.
 
 ## Platform Compatibility
 
 | Platform | Supported |
 |----------|-----------|
-| Claude Code | ✅ |
-| Cursor | ✅ |
-| Codex | ✅ |
-| Gemini | ✅ |
+| Handoff agents (Claude) | Yes |
 
 ## Related Skills
 

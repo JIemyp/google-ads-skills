@@ -20,6 +20,11 @@ This skill turns the search terms report into decisions: keep, add as a keyword,
 - User asks why a good keyword stopped showing (a negative may be blocking it)
 - User asks what Performance Max is matching to
 
+### Which skill to use
+
+- This skill: strategy and background. Match types, which level a negative belongs at, the conflict check, word-level patterns, and what Performance Max or AI Max matched to.
+- [Search Terms Cleanup](../search-terms-cleanup/): a worked procedure over one real report for Search campaigns. It protects converting terms, checks existing negatives for duplicates and conflicts, and ends with exact negatives for single ad groups as Editor CSV plus keyword candidates. Use it when the ask is "which exact terms do we exclude or add from this report"; do not use it for Performance Max.
+
 ## Implementation
 
 > **Data in Handoff:** run the GAQL in this skill with the gads CLI (read-only), for example
@@ -114,6 +119,7 @@ SELECT
   shared_criterion.keyword.text, shared_criterion.keyword.match_type
 FROM shared_criterion
 WHERE shared_set.type = 'ACCOUNT_LEVEL_NEGATIVE_KEYWORDS'
+  AND shared_set.status != 'REMOVED'
 ```
 
 ### 5. Check for conflicts
@@ -142,18 +148,17 @@ Show the user any conflict and let them choose. Make changes through [Safe Googl
 - Read the terms yourself before excluding them. A rule based on cost alone removes good searches that were unlucky.
 - Don't exclude a search just to push it to exact match unless you can show the exact version does better.
 - Keep a note of why each negative was added.
+- Compare keyword and search term text case-insensitively (the checks above lower-case both sides).
 
 ## Platform Compatibility
 
 | Platform | Supported |
 |----------|-----------|
-| Claude Code | ✅ |
-| Cursor | ✅ |
-| Codex | ✅ |
-| Gemini | ✅ |
+| Handoff agents (Claude) | Yes |
 
 ## Related Skills
 
+- [Search Terms Cleanup](../search-terms-cleanup/) - Exact negatives and keyword candidates from one Search report
 - [Keyword Research](../keyword-research/) - Find new keywords
 - [Performance Max Optimization](../pmax-optimization/) - Controls for PMax
 - [Safe Google Ads Changes](../google-ads-write/) - Add negatives safely

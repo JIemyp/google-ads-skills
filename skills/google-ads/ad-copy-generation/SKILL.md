@@ -15,7 +15,7 @@ The Ad Copy Generation skill produces high-performance responsive search ad (RSA
 
 The generation engine applies proven copywriting frameworks including AIDA (Attention, Interest, Desire, Action), PAS (Problem, Agitate, Solve), and benefit-driven messaging. It incorporates dynamic keyword insertion (DKI) syntax where appropriate, manages pin strategies for controlled ad assembly, and generates systematic A/B testing variants. Each ad variant is scored against Google's ad strength criteria before submission.
 
-Beyond generation, the skill manages the full ad copy lifecycle: competitive ad analysis to identify messaging gaps, performance-based variant pruning, statistical significance testing for A/B experiments, and automated winner scaling. Copy is checked against account history pulled with the gads CLI. Before any copy is proposed for upload it must pass the company compliance-scan skill if it is available (for example, no disease or medical claims for functional food). Bulk RSA sets go to the owner as a Google Ads Editor CSV (`gads editor-csv`), not through the API.
+Beyond generation, the skill manages the full ad copy lifecycle: competitive ad analysis to identify messaging gaps, performance-based variant pruning, and statistical significance testing for A/B experiments. A winner is only recommended with the evidence shown; any change goes to the owner as a proposal. Copy is checked against account history pulled with the gads CLI. Before any copy is proposed for upload it must pass the company compliance-scan skill if it is available (for example, no disease or medical claims for functional food). Bulk RSA sets go to the owner as a Google Ads Editor CSV (`gads editor-csv`), not through the API.
 
 ## Use When
 
@@ -183,10 +183,7 @@ function evaluateAdStrength(headlines, descriptions) {
 
 | Platform | Supported |
 |----------|-----------|
-| Claude Code | ✅ |
-| Cursor | ✅ |
-| Codex | ✅ |
-| Gemini | ✅ |
+| Handoff agents (Claude) | Yes |
 
 ## Related Skills
 

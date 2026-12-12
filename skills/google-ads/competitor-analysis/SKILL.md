@@ -10,11 +10,9 @@ description: >-
 
 ## Description
 
-The Competitor Analysis skill transforms Google Ads auction data into actionable competitive intelligence. By systematically analyzing auction insights, ad preview results, and competitive metrics, this skill maps the competitive landscape across every campaign and keyword. It identifies who you're competing against, how often they appear alongside your ads, and where you're winning or losing the visibility battle.
+The Competitor Analysis skill turns an owner export of the Google Ads Auction insights report, together with your own impression share data, into a view of who you compete with, how often they appear alongside your ads, and where you win or lose visibility.
 
-The skill goes beyond raw auction insights data by building competitor profiles that track behavior over time. It detects when competitors increase aggression (rising overlap rates and position-above rates), identifies seasonal competitive patterns, and estimates competitor budget and bidding strategies based on impression share trends. When combined with ad copy analysis, it reveals competitor messaging strategies, offer structures, and unique selling propositions.
-
-Market share estimation ties the analysis together. By correlating your impression share, click share, and conversion share against auction insights data, the skill calculates your estimated market share and identifies the specific competitors and keywords where share gains are most achievable. This powers strategic decisions about where to compete aggressively, where to defend position, and where to cede ground in favor of more profitable segments.
+It compares exports over time to spot competitors whose overlap and position-above rates are rising, and it reads competitor ads and landing pages by hand for messaging and offers. The reports show no competitor budgets, bids or strategies, so statements about them are hypotheses. Where to defend, attack or give ground is decided on your own margin and conversion data.
 
 ## Use When
 
@@ -27,195 +25,61 @@ Market share estimation ties the analysis together. By correlating your impressi
 - User asks about "overlap rate" or "outranking share"
 - User mentions "losing impression share to competitors"
 
-## Architecture
-
-```mermaid
-flowchart TD
-    A[Google Ads API] --> B[Auction Insights Extraction]
-
-    B --> C[Impression Share Data]
-    B --> D[Overlap Rate Data]
-    B --> E[Position Above Rate]
-    B --> F[Outranking Share]
-    B --> G[Top of Page Rate]
-
-    C --> H[Competitor Profiler]
-    D --> H
-    E --> H
-    F --> H
-    G --> H
-
-    I[Ad Preview & SERP Data] --> J[Competitor Ad Analyzer]
-    J --> J1[Headline Patterns]
-    J --> J2[Offer Structures]
-    J --> J3[Extension Usage]
-    J --> J4[Landing Page Analysis]
-
-    H --> K[Competitive Landscape Model]
-    J1 --> K
-    J2 --> K
-    J3 --> K
-    J4 --> K
-
-    K --> L[Market Share Estimation]
-    K --> M[Trend Analysis]
-    K --> N[Threat Detection]
-
-    L --> O[Strategic Recommendations]
-    M --> O
-    N --> O
-
-    O --> P[Defend Positions]
-    O --> Q[Attack Opportunities]
-    O --> R[Concede & Redirect]
-```
-
 ## Implementation
 
-Auction insights extraction and competitor profiling:
+### Where the data comes from
 
-```javascript
-async function analyzeCompetitors(customerId, config) {
-  const { granularity = 'campaign', lookbackDays = 90 } = config;
+Auction insights are NOT available through `gads query`; there is no route for them in the CLI, and this skill must not claim an API call for them. The data comes from an owner export of the Auction insights report:
 
-  const auctionInsights = await getAuctionInsights(customerId, granularity, lookbackDays);
-  const competitors = buildCompetitorProfiles(auctionInsights);
+1. In Google Ads, open the campaign, ad group or keyword view you want to study (for example Campaigns, then Insights and reports, then Auction insights; the menu names can differ between interface versions).
+2. Select the date range (at least 30 days; the same range as any comparison).
+3. Download the report as CSV.
+4. The owner places the file in the Handoff task. Ask for it by name and period; do not guess its contents.
 
-  return {
-    competitors: competitors.sort((a, b) => b.threatScore - a.threatScore),
-    marketShare: estimateMarketShare(auctionInsights),
-    trends: analyzeTrends(auctionInsights, lookbackDays),
-    opportunities: identifyOpportunities(competitors),
-    threats: identifyThreats(competitors)
-  };
-}
+Read the file as data. The CSV usually starts with a few title and date-range lines before the table; skip them. Columns are the competitor's display domain (your own row is "You"), impression share, overlap rate, position above rate, top of page rate, absolute top of page rate and outranking share. Cells such as "< 10%" are ranges: keep them as "under 10%", never as numbers. Rows come per campaign, ad group or keyword level depending on what the owner selected, so say which. Rows for different levels or periods must not be mixed or averaged together; do not average percentages across rows of different size.
 
-function buildCompetitorProfiles(auctionInsights) {
-  const competitors = {};
+What `gads query` can give you instead is your own side: impression share and the share lost to budget and to rank per campaign (see `google-ads-analysis`), which tells whether a drop is a budget problem or an auction problem.
 
-  for (const row of auctionInsights) {
-    if (row.domain === 'You') continue;
+### Reading it
 
-    if (!competitors[row.domain]) {
-      competitors[row.domain] = {
-        domain: row.domain,
-        impressionShare: [],
-        overlapRate: [],
-        positionAboveRate: [],
-        outrankingShare: [],
-        topOfPageRate: [],
-        campaigns: new Set()
-      };
-    }
+| Column | Question it answers | Caution |
+|---|---|---|
+| Impression share | How often each advertiser's ad showed, out of the auctions it was eligible for | Eligibility differs per advertiser, so shares are not market shares |
+| Overlap rate | How often the competitor's ad showed when yours did | High overlap alone means a shared audience, not a threat |
+| Position above rate | How often their ad ranked above yours when both showed | Rises with bids, ad quality or both; the report does not say which |
+| Top of page and absolute top rates | How often the ad showed at the top | Compare with your own top-of-page rate |
+| Outranking share | How often you ranked above them or showed when they did not | Includes auctions where only you showed |
 
-    const comp = competitors[row.domain];
-    comp.impressionShare.push(row.impressionShare);
-    comp.overlapRate.push(row.overlapRate);
-    comp.positionAboveRate.push(row.positionAboveRate);
-    comp.outrankingShare.push(row.outrankingShare);
-    comp.topOfPageRate.push(row.topOfPageRate);
-    comp.campaigns.add(row.campaignName);
-  }
+Steps:
 
-  return Object.values(competitors).map(comp => ({
-    ...comp,
-    avgImpressionShare: average(comp.impressionShare),
-    avgOverlapRate: average(comp.overlapRate),
-    avgPositionAboveRate: average(comp.positionAboveRate),
-    avgOutrankingShare: average(comp.outrankingShare),
-    threatScore: calculateThreatScore(comp),
-    campaigns: [...comp.campaigns]
-  }));
-}
+1. List the competitors with the highest overlap, then see which of them are above you most often.
+2. Compare two periods from the same report type and level. A competitor whose overlap and position-above rate both rose is a candidate for "more aggressive"; say it is a candidate, because the report shows no bids or budgets.
+3. Check your own side with `gads query`: lost impression share to rank vs to budget. Rank loss with rising overlap points to the auction; budget loss points to your own limit.
+4. Look at the competitor's ads and landing pages directly in a search result or the Ads Transparency Center by hand. This is a manual look by the owner or a browser task; there is no ad preview route in `gads`.
+5. Decide where to respond using your own margin and conversion data (see `google-ads-math`), not the competitor's numbers.
 
-function calculateThreatScore(competitor) {
-  const overlapWeight = 0.3;
-  const posAboveWeight = 0.3;
-  const outrankWeight = 0.25;
-  const isWeight = 0.15;
+### Output
 
-  return (
-    average(competitor.overlapRate) * overlapWeight +
-    average(competitor.positionAboveRate) * posAboveWeight +
-    average(competitor.outrankingShare) * outrankWeight +
-    average(competitor.impressionShare) * isWeight
-  ) * 100;
-}
-```
-
-Market share estimation and strategic recommendations:
-
-```javascript
-function estimateMarketShare(auctionInsights) {
-  const yourData = auctionInsights.filter(r => r.domain === 'You');
-  const avgImpressionShare = average(yourData.map(r => r.impressionShare));
-  const avgTopOfPage = average(yourData.map(r => r.topOfPageRate));
-
-  return {
-    estimatedSearchMarketShare: avgImpressionShare,
-    topOfPagePresence: avgTopOfPage,
-    absoluteTopPresence: average(yourData.map(r => r.absoluteTopOfPageRate)),
-    shareGrowthOpportunity: 1 - avgImpressionShare,
-    primaryLossReason: avgImpressionShare < 0.5
-      ? determineLossReason(yourData)
-      : 'market_leader_position'
-  };
-}
-
-function generateCompetitiveStrategy(competitors, marketShare) {
-  const strategies = [];
-
-  for (const comp of competitors) {
-    if (comp.avgPositionAboveRate > 0.6 && comp.avgOverlapRate > 0.8) {
-      strategies.push({
-        competitor: comp.domain,
-        strategy: 'defend',
-        actions: [
-          'Increase bids on overlapping keywords',
-          'Improve ad copy to differentiate messaging',
-          'Add competitor name as negative keyword if brand bidding detected',
-          'Strengthen landing page experience for shared keywords'
-        ]
-      });
-    } else if (comp.avgImpressionShare < 0.3 && comp.avgOverlapRate > 0.5) {
-      strategies.push({
-        competitor: comp.domain,
-        strategy: 'attack',
-        actions: [
-          'Increase budget on campaigns where this competitor appears',
-          'Target their branded terms if policy-compliant',
-          'Analyze their ad copy for messaging gaps you can exploit',
-          'Extend coverage to keywords they rank for but you don\'t'
-        ]
-      });
-    }
-  }
-
-  return strategies;
-}
-```
+Give a table with Competitor, Level, Period, Impression share, Overlap rate, Position above rate, Outranking share, and a line on what changed since the previous export. Add your own lost impression share. State what the export cannot show: competitors' budgets, bids and strategies are not in the report, so any such statement is a hypothesis labelled as one. Proposed changes (bids, budgets, copy) are recommendations marked **not executed** and go through `google-ads-write` only after an owner decision.
 
 ## Best Practices
 
-1. Review auction insights at campaign and keyword levels for different competitive perspectives
-2. Track competitor trends monthly to detect strategic shifts before they impact performance
+1. Review auction insights at campaign and keyword levels for different competitive perspectives, one level per table
+2. Ask the owner for a new export every month and compare like with like to detect shifts
 3. Focus competitive response on keywords where you have Quality Score advantages
 4. Don't engage in bidding wars on every front — choose battles based on margin and conversion data
 5. Analyze competitor ad copy and landing pages to identify differentiation opportunities
-6. Monitor new entrants carefully — early aggression from new competitors often signals sustained investment
+6. Watch for new entrants in each export; one export does not show whether they will stay
 7. Use impression share lost to rank (vs. budget) to distinguish competitive from budget issues
-8. Build competitor response playbooks for your top 3-5 competitors for quick reaction
+8. Keep a short note per top competitor of what changed between exports
 9. Factor seasonal competitive patterns into budget planning cycles
-10. Combine auction insights with third-party data (SEMrush, SpyFu) for a complete competitive picture
+10. Third-party competitor tools are estimates; label anything taken from them as such
 
 ## Platform Compatibility
 
 | Platform | Supported |
 |----------|-----------|
-| Claude Code | ✅ |
-| Cursor | ✅ |
-| Codex | ✅ |
-| Gemini | ✅ |
+| Handoff agents (Claude) | Yes |
 
 ## Related Skills
 

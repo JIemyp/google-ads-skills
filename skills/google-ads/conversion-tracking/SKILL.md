@@ -215,6 +215,17 @@ function configureAttribution(customerId, config) {
 }
 ```
 
+## Validate Before Optimizing
+
+Validate tracking first, and hold optimization recommendations (bids, budgets, pauses, targets) until measurement is sound. Bidding and every verdict built on conversions inherit any error in the tracking. Before any optimization advice, check:
+
+- a sudden drop or jump in conversion volume or conversion rate that no change explains;
+- value differences between Google Ads and the store or CRM (tax included, refunds not netted, currency);
+- tag firing failures and missing or duplicate conversion actions (two primary actions for the same event);
+- for offline imports, whether the uploads match and the data is on schedule.
+
+If any of these is open, say so, list what to fix first, and mark the recommendations that depend on conversions as held until it is resolved.
+
 ## Best Practices
 
 1. Validate conversion tracking monthly by comparing Google Ads data against backend/CRM records
@@ -232,10 +243,7 @@ function configureAttribution(customerId, config) {
 
 | Platform | Supported |
 |----------|-----------|
-| Claude Code | ✅ |
-| Cursor | ✅ |
-| Codex | ✅ |
-| Gemini | ✅ |
+| Handoff agents (Claude) | Yes |
 
 ## Related Skills
 

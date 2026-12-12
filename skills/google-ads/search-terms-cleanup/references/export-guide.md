@@ -56,6 +56,8 @@ Campaign,Ad Group,Keyword,Criterion Type
 Generic - Trail Shoes,Trail - Core,trail running jobs,Negative Exact
 ```
 
+The accepted `Criterion Type` values are listed in Google Ads Editor's help (match type values: https://support.google.com/google-ads/editor/answer/47635).
+
 **Google Ads Editor (owner):** Account > Import > From file (or Paste text). Check the staged rows (campaign, ad group, match type), then Post. See https://support.google.com/google-ads/editor/answer/57747 (column headers).
 
 **Google Ads web:** Search terms page > tick the term > Add as negative keyword > choose the ad group > match type exact > Save. Help: https://support.google.com/google-ads/answer/7102466

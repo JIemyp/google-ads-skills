@@ -78,7 +78,11 @@ flowchart TD
 
 > **Data in Handoff:** pull account data read-only with the gads CLI, for example
 > `handoff-with GOOGLE_SERVICE_ACCOUNT_JSON,GREESPI_ADS_DEVELOPER_TOKEN,GOOGLE_ADS_CUSTOMER_ID -- "${CLAUDE_PLUGIN_ROOT}/scripts/gads/gads" query "SELECT ... FROM ..." --format csv --out result.csv`.
-> Credentials come only from `handoff-with`; see `google-ads-connection`. Deliver findings as task documents or attachments. Any change to the account goes through `google-ads-write`. Keyword Planner data comes from `gads keyword-ideas` (seeds, URL, geo, language) and `gads keyword-metrics`; both batch seeds (20 per request) with backoff because Keyword Planner is rate limited and Explorer-level tokens get about 2,880 operations a day. Keyword Planner needs Basic access on the developer token.
+> Credentials come only from `handoff-with`; see `google-ads-connection`. Deliver findings as task documents or attachments. Any change to the account goes through `google-ads-write`. Keyword Planner data comes from `gads keyword-ideas` (seeds, URL, geo, language) and `gads keyword-metrics`.
+>
+> **Access and limits:** Keyword Planner methods are not allowed at all on an Explorer-level developer token; they need Basic access. Explorer access gives 2,880 operations a day for other calls, Basic gives 15,000 operations a day. `keyword-ideas` takes at most 20 seeds per request; `keyword-metrics` (historical metrics) takes up to 1,000 keywords per request. Both back off on rate limits, so do not repeat identical calls and save partial results.
+>
+> **Geo and language:** `--geo` and `--language` accept ids with or without the `geoTargetConstants/` or `languageConstants/` prefix (for example `2840` or `geoTargetConstants/2840`). If no language is given, all languages are used, so set one when the market is language-specific.
 
 Keyword expansion and match type assignment engine:
 
@@ -193,18 +197,16 @@ function groupKeywordsIntoAdGroups(keywords, maxPerGroup = 20) {
 5. Review search term reports weekly and add negatives before wasted spend accumulates
 6. Build shared negative keyword lists for universally irrelevant terms (jobs, free, DIY)
 7. Include long-tail keywords (3+ words) to capture specific, high-intent searches
-8. Monitor keyword Quality Scores and pause keywords consistently scoring below 4
+8. Review keywords that spend and consistently score below 4 on Quality Score; treat the score as a diagnostic and never pause on it alone
 9. Use campaign-level negatives to prevent keyword cannibalization between campaigns
 10. Re-run keyword expansion quarterly to capture seasonal and trending queries
+11. Compare keyword text case-insensitively when deduplicating ideas or checking them against existing keywords and negatives
 
 ## Platform Compatibility
 
 | Platform | Supported |
 |----------|-----------|
-| Claude Code | ✅ |
-| Cursor | ✅ |
-| Codex | ✅ |
-| Gemini | ✅ |
+| Handoff agents (Claude) | Yes |
 
 ## Related Skills
 

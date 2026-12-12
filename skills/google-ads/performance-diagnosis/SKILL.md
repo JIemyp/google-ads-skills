@@ -125,9 +125,14 @@ Fix:        Restore the tag, then add a data exclusion for March 3 to 5.
 Would change my mind: store orders also falling on those dates.
 ```
 
+Put the supporting numbers in one evidence table with the fields Entity, Observation, Goal context, Evidence period, Uncertainty and Recommendation. List each proposed change apart from it, marked **not executed**, with the entity, the current value and the proposed value. The diagnosis never changes the account; changes go through `google-ads-write` after the owner chooses them.
+
 ## Best Practices
 
 - Don't change bids or budgets until tracking has been ruled out.
+- Never recommend a pause, a budget change or a bid change from one metric alone. Read it with the goal, conversion volume and lag, attribution, sample size, recent changes, search terms, budget limits and seasonality.
+- The optimization score is Google's suggestion signal, not an action threshold.
+- Zero conversions or a high CPA on one entity is a candidate to investigate, not an automatic pause.
 - Two things happening on the same date isn't proof. Look for the mechanism.
 - If the cause isn't clear, say so and name the one check that would settle it.
 - Small accounts move a lot by chance. Ten conversions one week and six the next may mean nothing.
@@ -136,10 +141,7 @@ Would change my mind: store orders also falling on those dates.
 
 | Platform | Supported |
 |----------|-----------|
-| Claude Code | ✅ |
-| Cursor | ✅ |
-| Codex | ✅ |
-| Gemini | ✅ |
+| Handoff agents (Claude) | Yes |
 
 ## Related Skills
 
