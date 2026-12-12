@@ -1,0 +1,93 @@
+---
+name: google-ads-preflight
+description: >-
+  Use before launching or building any new Google Ads campaign, ad group or set of ads, and before
+  enabling anything that was created paused. A checklist of landing page, plan, required fields,
+  tracking, ad limits and post-creation checks. Run it first, then hand the build to google-ads-write
+  or Google Ads Editor.
+---
+
+# Google Ads Pre-flight Checklist
+
+## Description
+
+Most failed launches fail on small things: a landing page that does not load, a missing required field, over-length ad text, tracking that was never connected, a budget typed in the wrong unit. This checklist finds them before money is spent. The idea of a launch checklist comes from the public MIT-licensed `google-ads` skill by mikeOnBreeze (see THIRD_PARTY_NOTICES.md); the items here are rewritten for Handoff.
+
+## Use When
+
+- A new campaign, ad group, keyword set or RSA set is about to be built
+- Something created paused is about to be enabled
+- The user asks "is this ready to launch?"
+
+## Implementation
+
+Work through the sections in order. Record the result of every line in the task as a document (done, failed, not applicable, with evidence).
+
+### 1. Landing page is live
+
+For every final URL, fetch it and record the final status code and the final URL after redirects. Expected: a final 200, no long redirect chain, the page shows the product the ad promises, and it loads on mobile. A 404, a login wall or a different product stops the launch. Check the page text against the ad copy; for message match use `landing-page-audit`.
+
+### 2. Plan the structure on paper first
+
+Fill this table in the task before building anything. Changing structure afterwards through the API is slow and error-prone.
+
+| Element | Plan | Limit |
+|---|---|---|
+| Campaign name and type (Search, PMax, Shopping, Demand Gen) | | |
+| Daily budget (in account currency, and the monthly maximum = daily x 30.4) | | |
+| Bidding strategy and, if a target, its source | | |
+| Ad group names and the keywords in each | | |
+| Match types and negatives | | |
+| Headlines (3 to 15) | | 30 characters each |
+| Descriptions (2 to 4) | | 90 characters each |
+| Final URL for each ad group | | must return 200 |
+| Locations, languages, networks | | |
+| Start and end dates (if a promotion) | | |
+| Conversion goal this campaign is judged on | | |
+
+Every number in the plan needs evidence (a query with date range, or an owner statement). Do not invent benchmarks.
+
+### 3. Required and easy-to-forget fields
+
+- The campaign-level declaration about EU political advertising is required on new campaigns through the API, even for ads that are not political. A missing value gives a confusing error. Editor shows it as a campaign setting.
+- Ad text limits are strict: headlines 30 and descriptions 90 characters, counted exactly. The API rejects over-length text rather than trimming it. Run the text through `gads editor-csv`, which lists every row that is too long.
+- Budgets are written in currency units in `gads mutate` plans. In raw API work, 50.00 is `50000000` micros.
+- Ad copy for regulated products must pass the company compliance-scan skill if available (Greespi is functional food: no disease or medical claims).
+
+### 4. Tracking and goals
+
+- The conversion action this campaign will be judged on exists, is enabled and has recent data (`conversion-tracking`).
+- The goal is counted as primary only if the owner wants bidding to use it.
+- Smart Bidding needs enough conversions; do not choose a target-based strategy on a new campaign without a documented reason.
+
+### 5. Build route
+
+- A few changes (up to 25), or small additions to an existing structure: `google-ads-write` (everything created PAUSED).
+- New campaigns, new ad groups, bulk keywords, dozens of RSAs: Editor CSV from `gads editor-csv`, attached to the task for the owner to upload.
+
+### 6. After creation, before enabling
+
+Read the built structure back with `gads query` and check: status is PAUSED as intended, budget equals the plan, location and language targeting match, ads show no policy problem (not "Disapproved"), the conversion goal is attached, an end date is set if the offer is time-limited. Enabling is a separate approved change through `google-ads-write`.
+
+## Best Practices
+
+- A failed line stops the launch. Fix it, then re-run that section.
+- Never enable and spend in the same step as building.
+- Keep the filled checklist as the evidence reviewers ask for (`google-ads-team-checklist`).
+
+## Platform Compatibility
+
+| Platform | Supported |
+|----------|-----------|
+| Handoff agents (Claude) | Yes |
+
+## Related Skills
+
+- [Safe Google Ads Changes](../google-ads-write/) - Build and enable through approval
+- [Landing Page Audit](../landing-page-audit/) - Message match and page quality
+- [Conversion Tracking](../conversion-tracking/) - Goals and tags
+- [Ad Copy Generation](../ad-copy-generation/) - Copy within the limits
+
+## Keywords
+
+google ads launch checklist, preflight, campaign creation, landing page 200, rsa limits, eu political advertising, paused

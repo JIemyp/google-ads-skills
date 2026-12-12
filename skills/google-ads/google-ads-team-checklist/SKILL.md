@@ -1,0 +1,77 @@
+---
+name: google-ads-team-checklist
+description: >-
+  Use when reviewing Google Ads work before accepting it, as the department head or reviewer.
+  A fixed list of evidence, quota, safety, money and compliance checks. Apply it to every report,
+  recommendation, plan and change before approving or passing it to the owner.
+---
+
+# Google Ads Team Checklist
+
+## Description
+
+The review rules the department head applies before accepting Google Ads work in Handoff. A result that fails a line goes back to the executor with the failed line named. A result that passes goes on to the owner.
+
+## Use When
+
+- A teammate reports Google Ads findings, a recommendation or a plan
+- A change plan is about to go to the owner for approval
+- A change was executed and the read-back needs to be accepted
+- Ad copy for the account is delivered
+
+## Implementation
+
+### Evidence
+
+1. Every number has its source: the exact query (or export name) and the date range, attached or quoted. A number without one is rejected.
+2. No invented benchmarks. A threshold is either Google's documented rule (with the link), the account's own data, the owner's target, or labelled "rule of thumb". "Industry average" without a source is rejected.
+3. Counts of conversions and money are consistent: micros converted, one currency, the same date range everywhere, immature recent days labelled provisional.
+4. Findings say what was not checked.
+
+### Access and quota
+
+5. Data came from the `gads` CLI or owner exports, with the auth route shown in the header line. No secret appears anywhere in the task.
+6. Keyword Planner work respected the quota: seeds batched (20 per request), no repeated identical calls, partial results saved. Explorer-level tokens get about 2,880 operations a day, and Keyword Planner needs Basic access.
+7. No API version is pinned in scripts or notes; the SDK default is used.
+8. The account is the configured customer only. Any other account ID in a plan is a failure.
+
+### Changes
+
+9. Writes happen only through `google-ads-write`: a preview with the `planHash`, an owner decision recorded in Handoff (quoted in the task), execution with `--approved-hash`, a read-back, and the undo plan attached.
+10. Everything created is PAUSED. Enabling is a separate approved change.
+11. Bulk work (new structures, new campaigns or ad groups, dozens of RSAs, more than 25 changes) is delivered as Google Ads Editor CSV attached to the task, not applied through the API.
+12. The money effect is stated: the monthly maximum for any budget or spend change (daily difference x 30.4) and who bears it.
+13. Every item is listed. "And N others" is a failure.
+14. Launches have a filled `google-ads-preflight`.
+
+### Compliance
+
+15. Ad copy has passed the company compliance-scan skill if it is available, and the result is attached. Greespi is functional food: no disease or medical claims, no cure or treatment language, no before and after health promises.
+16. Search terms and customer data shared in documents contain no personal details.
+
+### Delivery
+
+17. Reports are task documents or attachments, not local file paths.
+18. Parts of a large job are delegated as subtasks to the matching teammates; the head accepts each part against this list.
+
+## Best Practices
+
+- Review against the list line by line and quote the failed line numbers back to the executor.
+- When unsure whether a number is evidence, ask for the query.
+- Do not approve on behalf of the owner. Only the recorded owner decision authorizes a write.
+
+## Platform Compatibility
+
+| Platform | Supported |
+|----------|-----------|
+| Handoff agents (Claude) | Yes |
+
+## Related Skills
+
+- [Safe Google Ads Changes](../google-ads-write/) - The write workflow
+- [Google Ads Connection](../google-ads-connection/) - Access and errors
+- [Pre-flight checklist](../google-ads-preflight/) - Launch checks
+
+## Keywords
+
+google ads review, acceptance checklist, evidence, quota, compliance, department head
