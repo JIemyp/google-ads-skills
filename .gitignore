@@ -13,3 +13,8 @@ dist/
 .vscode/
 *.bak
 tmp/
+
+# gads CLI
+scripts/gads/.data/
+__pycache__/
+.pytest_cache/

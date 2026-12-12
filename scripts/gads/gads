@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# Wrapper: runs gads.py with the plugin-data venv created by `gads setup`.
+# `setup` itself runs on a system python3.12 (stdlib only) because the venv does not exist yet.
+set -euo pipefail
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+DATA_DIR="${CLAUDE_PLUGIN_DATA:-$HERE/.data}"
+VENV_PY="$DATA_DIR/venv/bin/python"
+
+if [ -n "${GADS_PYTHON:-}" ]; then            # explicit override (tests, local dev)
+  exec "$GADS_PYTHON" "$HERE/gads.py" "$@"
+fi
+if [ "${1:-}" = "setup" ]; then
+  if command -v python3.12 >/dev/null 2>&1; then exec python3.12 "$HERE/gads.py" "$@"; fi
+  exec python3 "$HERE/gads.py" "$@"
+fi
+if [ ! -x "$VENV_PY" ]; then
+  echo "gads: venv not found at $DATA_DIR/venv. Run: \"$HERE/gads\" setup" >&2
+  exit 1
+fi
+exec "$VENV_PY" "$HERE/gads.py" "$@"

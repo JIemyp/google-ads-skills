@@ -1,0 +1,299 @@
+"""Shared pieces for the gads CLI: config, client, errors, backoff, GAQL helpers, output.
+
+No secret value is ever printed or logged here. Only variable NAMES are reported.
+"""
+import csv
+import enum
+import io
+import json
+import os
+import random
+import re
+import sys
+import tempfile
+import time
+
+# ---------------------------------------------------------------------------
+# CONFIG BLOCK: the only place that names the secrets (Greespi account).
+# Default form:
+#   handoff-with GOOGLE_SERVICE_ACCOUNT_JSON,GREESPI_ADS_DEVELOPER_TOKEN,GOOGLE_ADS_CUSTOMER_ID -- gads ...
+# Route choice is deterministic: GOOGLE_SERVICE_ACCOUNT_JSON present -> service account, else OAuth.
+# ---------------------------------------------------------------------------
+SERVICE_ACCOUNT_ENV = "GOOGLE_SERVICE_ACCOUNT_JSON"   # JSON CONTENT, not a path
+DEVELOPER_TOKEN_ENV = "GREESPI_ADS_DEVELOPER_TOKEN"
+OAUTH_ENV = {
+    "client_id": "GREESPI_ADS_OAUTH_CLIENT_ID",
+    "client_secret": "GREESPI_ADS_OAUTH_CLIENT_SECRET",
+    "refresh_token": "GREESPI_ADS_REFRESH_TOKEN",
+}
+CUSTOMER_ID_ENV = "GOOGLE_ADS_CUSTOMER_ID"          # the account, 10 digits, dashes allowed
+LOGIN_CUSTOMER_ID_ENV = "GOOGLE_ADS_LOGIN_CUSTOMER_ID"  # optional; absent = direct access
+ROUTE_SA, ROUTE_OAUTH = "service_account", "oauth"
+# ---------------------------------------------------------------------------
+
+
+class ConfigError(Exception):
+    pass
+
+
+class RefusedError(Exception):
+    """A safety refusal (drift, bad plan, limit). Exit code 3."""
+
+
+def pick_route(env=None):
+    env = os.environ if env is None else env
+    return ROUTE_SA if env.get(SERVICE_ACCOUNT_ENV) else ROUTE_OAUTH
+
+
+def required_names(route):
+    base = [DEVELOPER_TOKEN_ENV, CUSTOMER_ID_ENV]
+    return ([SERVICE_ACCOUNT_ENV] if route == ROUTE_SA else list(OAUTH_ENV.values())) + base
+
+
+def all_env_names():
+    return [SERVICE_ACCOUNT_ENV, DEVELOPER_TOKEN_ENV] + list(OAUTH_ENV.values()) + [CUSTOMER_ID_ENV]
+
+
+def normalize_customer_id(value):
+    digits = re.sub(r"\D", "", value or "")
+    if len(digits) != 10:
+        raise ConfigError(f"{CUSTOMER_ID_ENV} must be 10 digits (dashes allowed)")
+    return digits
+
+
+def env_status(env=None):
+    """{name: bool} for every name the CLI reads. Names only, never values."""
+    env = os.environ if env is None else env
+    return {n: bool(env.get(n)) for n in all_env_names() + [LOGIN_CUSTOMER_ID_ENV]}
+
+
+def build_config(env=None):
+    """Returns (config dict for load_from_dict, customer_id, route, service_account_json or None)."""
+    env = os.environ if env is None else env
+    route = pick_route(env)
+    missing = [n for n in required_names(route) if not env.get(n)]
+    if missing:
+        raise ConfigError(f"missing env ({route} route): " + ", ".join(missing)
+                          + " (run via handoff-with NAME,NAME -- gads ...)")
+    cfg = {"developer_token": env[DEVELOPER_TOKEN_ENV], "use_proto_plus": True}
+    sa_json = None
+    if route == ROUTE_SA:
+        sa_json = env[SERVICE_ACCOUNT_ENV]
+        try:
+            if not isinstance(json.loads(sa_json), dict):
+                raise ValueError
+        except ValueError:
+            raise ConfigError(f"{SERVICE_ACCOUNT_ENV} is not valid JSON content (it must hold the JSON itself, not a path)")
+    else:
+        cfg.update({k: env[n] for k, n in OAUTH_ENV.items()})
+    login = env.get(LOGIN_CUSTOMER_ID_ENV)
+    if login:
+        cfg["login_customer_id"] = normalize_customer_id(login)
+    return cfg, normalize_customer_id(env[CUSTOMER_ID_ENV]), route, sa_json
+
+
+def make_client(env=None):
+    """Client from env via load_from_dict. No API version is passed: SDK default.
+    Service-account JSON goes to a 0600 temp file that is deleted in `finally` (never printed).
+    Returns (client, customer_id). The route used is available via pick_route(env)."""
+    from google.ads.googleads.client import GoogleAdsClient
+    cfg, customer_id, _route, sa_json = build_config(env)
+    path = None
+    try:
+        if sa_json is not None:
+            fd, path = tempfile.mkstemp(prefix="gads-sa-", suffix=".json")  # mkstemp creates mode 0600
+            os.chmod(path, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                fh.write(sa_json)
+            cfg["json_key_file_path"] = path
+        return GoogleAdsClient.load_from_dict(cfg), customer_id
+    finally:
+        if path and os.path.exists(path):
+            os.remove(path)
+
+
+def sdk_version():
+    try:
+        from importlib.metadata import version
+        return version("google-ads")
+    except Exception:
+        return None
+
+
+# ---------------------------------------------------------------------------
+# Errors and backoff
+# ---------------------------------------------------------------------------
+def error_blob(exc):
+    """Upper-case text with everything useful about an exception, incl. API error code names."""
+    parts = [type(exc).__name__, str(exc)]
+    failure = getattr(exc, "failure", None)
+    for err in list(getattr(failure, "errors", []) or []):
+        parts.append(getattr(err, "message", "") or "")
+        code = getattr(err, "error_code", None)
+        if code is None:
+            continue
+        try:
+            kind = code.WhichOneof("error_code")
+            val = getattr(code, kind)
+            parts.append(f"{kind} {getattr(val, 'name', val)}")
+        except Exception:
+            parts.append(str(code))
+    call = getattr(exc, "error", None)
+    try:
+        parts.append(str(call.code()))
+    except Exception:
+        pass
+    return " ".join(str(p) for p in parts).upper()
+
+
+RATE_TOKENS = ("RESOURCE_EXHAUSTED", "RESOURCE_TEMPORARILY_EXHAUSTED", "RATE_EXCEEDED", "QUOTA_ERROR")
+
+
+def is_rate_error(exc):
+    blob = error_blob(exc)
+    return any(t in blob for t in RATE_TOKENS)
+
+
+def explain_error(exc):
+    """Plain-language cause for the common failures; falls back to the raw message."""
+    blob = error_blob(exc)
+    if "INVALID_GRANT" in blob:
+        return ("invalid_grant: the OAuth refresh token expired or was revoked. The owner must re-authorize. "
+                "If the OAuth app is in Testing mode, tokens expire after 7 days: publish the app to Production. "
+                f"Or switch to the service-account route (set {SERVICE_ACCOUNT_ENV}).")
+    if "EXPLORER ACCESS" in blob:
+        return ("Not allowed for use with Explorer access: this call (Keyword Planner) needs Basic access on the "
+                "developer token. The owner must apply for Basic access in the Google Ads API Center.")
+    if "DEVELOPER_TOKEN_NOT_APPROVED" in blob or "EXPLORER" in blob:
+        return ("Developer token access level: the token is not approved for this account "
+                "(test/explorer level). The owner must apply for a higher access level (Basic) in the API Center.")
+    if "USER_PERMISSION_DENIED" in blob:
+        return ("USER_PERMISSION_DENIED: the authorizing Google user cannot access this customer. "
+                f"Check {CUSTOMER_ID_ENV}, or set {LOGIN_CUSTOMER_ID_ENV} to the manager account that owns the link.")
+    if any(t in blob for t in RATE_TOKENS):
+        return "RESOURCE_EXHAUSTED: rate or daily quota limit hit (Explorer access is about 2,880 operations a day). Wait, batch more."
+    if "REQUESTED_METRICS_FOR_MANAGER" in blob:
+        return "Metrics were requested from a manager account: query the client account instead."
+    return f"{type(exc).__name__}: {str(exc)[:500]}"
+
+
+def with_backoff(fn, max_retries=5, base=1.0, cap=60.0, sleep=time.sleep, rng=random.random, log=None):
+    """Call fn(); on a rate error retry with exponential backoff + jitter. Other errors raise at once."""
+    attempt = 0
+    while True:
+        try:
+            return fn()
+        except Exception as exc:  # noqa: BLE001
+            if not is_rate_error(exc) or attempt >= max_retries:
+                raise
+            delay = min(cap, base * (2 ** attempt)) * (0.5 + rng() / 2)
+            attempt += 1
+            if log:
+                log(f"rate limited, retry {attempt}/{max_retries} in {delay:.1f}s")
+            sleep(delay)
+
+
+# ---------------------------------------------------------------------------
+# GAQL helpers
+# ---------------------------------------------------------------------------
+def gaql_escape(value):
+    return str(value).replace("\\", "\\\\").replace("'", "\\'")
+
+
+def select_fields(gaql):
+    m = re.search(r"\bSELECT\b(.*?)\bFROM\b", gaql, re.I | re.S)
+    if not m:
+        raise ValueError("GAQL must contain SELECT ... FROM")
+    return [f.strip() for f in m.group(1).split(",") if f.strip()]
+
+
+def plain(v):
+    if isinstance(v, enum.Enum):
+        return v.name
+    if v is None or isinstance(v, (str, int, float, bool)):
+        return v
+    if hasattr(type(v), "to_dict"):
+        return type(v).to_dict(v, use_integers_for_enums=False, preserving_proto_field_name=True)
+    if isinstance(v, dict):
+        return {k: plain(x) for k, x in v.items()}
+    if hasattr(v, "__iter__"):
+        return [plain(x) for x in v]
+    return str(v)
+
+
+def field_value(row, path):
+    obj = row
+    for part in path.split("."):
+        obj = getattr(obj, part)
+    return plain(obj)
+
+
+def row_to_dict(row, fields):
+    return {f: field_value(row, f) for f in fields}
+
+
+def run_query(ga, customer_id, gaql, limit_rows=None, max_retries=5, sleep=time.sleep, log=None):
+    """Run GAQL; the SDK pager walks all pages. Returns (rows as dicts, truncated)."""
+    fields = select_fields(gaql)
+
+    def go():
+        out, truncated = [], False
+        for row in ga.search(customer_id=customer_id, query=gaql):
+            if limit_rows is not None and len(out) >= limit_rows:
+                truncated = True
+                break
+            out.append(row_to_dict(row, fields))
+        return out, truncated
+
+    return with_backoff(go, max_retries=max_retries, sleep=sleep, log=log)
+
+
+# ---------------------------------------------------------------------------
+# Output
+# ---------------------------------------------------------------------------
+def _cell(v):
+    if isinstance(v, (list, dict)):
+        return json.dumps(v, ensure_ascii=False)
+    return "" if v is None else str(v)
+
+
+def render(rows, fmt, fields=None):
+    if fields is None:
+        fields = list(rows[0].keys()) if rows else []
+    if fmt == "json":
+        return json.dumps(rows, indent=2, ensure_ascii=False) + "\n"
+    if fmt == "csv":
+        buf = io.StringIO()
+        w = csv.writer(buf, lineterminator="\n")
+        w.writerow(fields)
+        for r in rows:
+            w.writerow([_cell(r.get(f)) for f in fields])
+        return buf.getvalue()
+    if fmt == "table":
+        return table([fields] + [[_cell(r.get(f)) for f in fields] for r in rows])
+    raise ValueError(f"unknown format {fmt}")
+
+
+def table(matrix):
+    if not matrix:
+        return ""
+    widths = [max(len(str(r[i])) for r in matrix) for i in range(len(matrix[0]))]
+    lines = []
+    for n, r in enumerate(matrix):
+        lines.append("  ".join(str(c).ljust(w) for c, w in zip(r, widths)).rstrip())
+        if n == 0:
+            lines.append("  ".join("-" * w for w in widths))
+    return "\n".join(lines) + "\n"
+
+
+def emit(text, out=None):
+    if out:
+        with open(out, "w", encoding="utf-8") as fh:
+            fh.write(text)
+        print(f"wrote {out}", file=sys.stderr)
+    else:
+        sys.stdout.write(text)
+
+
+def log(msg):
+    print(msg, file=sys.stderr)
