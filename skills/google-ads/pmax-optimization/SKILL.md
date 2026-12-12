@@ -8,8 +8,6 @@ description: >-
 
 # Performance Max Optimization
 
-Part of [Agent Skills™](https://github.com/itallstartedwithaidea/agent-skills) by [googleadsagent.ai™](https://googleadsagent.ai)
-
 ## Description
 
 The Performance Max Optimization skill provides expert-level management of Google's most automated campaign type. Performance Max (PMax) campaigns serve across all Google inventory — Search, Display, YouTube, Discover, Gmail, and Maps — using AI-driven targeting. While Google automates much of the delivery, the advertiser's strategic inputs dramatically influence performance: asset quality, audience signals, URL strategies, search themes, and campaign structure determine whether PMax delivers efficient growth or wasteful spend.
@@ -79,6 +77,10 @@ flowchart TD
 ```
 
 ## Implementation
+
+> **Data in Handoff:** run the GAQL in this skill with the gads CLI (read-only), for example
+> `handoff-with GOOGLE_SERVICE_ACCOUNT_JSON,GREESPI_ADS_DEVELOPER_TOKEN,GOOGLE_ADS_CUSTOMER_ID -- "${CLAUDE_PLUGIN_ROOT}/scripts/gads/gads" query --file q.sql --format csv --out result.csv`.
+> Credentials come only from `handoff-with`; see `google-ads-connection`. Attach results to the task as documents. Any change to the account goes through `google-ads-write`.
 
 ### 1. Campaign settings
 
@@ -180,14 +182,6 @@ Add up the terms that contain the brand name. If much of the result is brand, ju
 
 Show changes to the user first, through [Safe Google Ads Changes](../google-ads-write/).
 
-## Integration with Buddy™ Agent
-
-Performance Max Optimization is a high-priority skill within Buddy™ Agent because PMax campaigns increasingly dominate Google Ads account spend. Buddy™ checks PMax asset results and flags weak assets, generating replacement suggestions using the Ad Copy Generation skill.
-
-Buddy™ addresses the PMax transparency challenge by correlating search term insights with conversion data, building a clearer picture of where PMax is finding conversions. It detects Search campaign cannibalization by monitoring branded query attribution and recommends brand exclusions when PMax is consuming branded traffic at higher CPCs than dedicated Search campaigns.
-
-The platform manages audience signal lifecycle, refreshing Customer Match lists on schedule and recommending signal updates as conversion patterns shift. For e-commerce accounts, Buddy™ coordinates PMax with the Shopping Ads skill to optimize product feed data that directly impacts PMax Shopping placements.
-
 ## Best Practices
 
 1. Create separate asset groups for distinct product categories or audience segments
@@ -216,12 +210,7 @@ The platform manages audience signal lifecycle, refreshing Customer Match lists 
 - [Search Terms and Negative Keywords](../search-terms-negatives/) - Review what PMax matched to
 - [Shopping Ads](../shopping-ads/) - Product feed quality directly impacts PMax Shopping placements
 - [Ad Copy Generation](../ad-copy-generation/) - Asset generation and replacement for PMax headlines, descriptions, and creative
-- [Continuous Learning](../../ai-agent-engineering/continuous-learning/) - Auto-discovers optimization patterns from PMax campaign performance data
 
 ## Keywords
 
 performance max, pmax optimization, asset groups, audience signals, search themes, pmax assets, url expansion, pmax negative keywords, brand exclusions, asset performance, pmax campaign structure, pmax best practices, google pmax, performance max campaigns, pmax cannibalization
-
----
-
-© 2026 [googleadsagent.ai™](https://googleadsagent.ai) | [Agent Skills™](https://github.com/itallstartedwithaidea/agent-skills) | MIT License

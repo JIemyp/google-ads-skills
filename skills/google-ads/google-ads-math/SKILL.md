@@ -8,8 +8,6 @@ description: >-
 
 # Google Ads Math
 
-Part of [Agent Skills™](https://github.com/itallstartedwithaidea/agent-skills) by [googleadsagent.ai™](https://googleadsagent.ai)
-
 ## Description
 
 This skill does the arithmetic behind Google Ads decisions. It works from numbers the user gives and shows the inputs, the formula and the result. Forecasts are labelled as estimates, with the assumption that matters most stated.
@@ -94,7 +92,3 @@ print(could_be_chance(1000, 30, 1000, 42))  # 0.15, so it could be chance
 ## Keywords
 
 break-even roas, target cpa, ppc calculator, budget forecast, budget pacing, statistical significance, lead value, profit margin
-
----
-
-© 2026 [googleadsagent.ai™](https://googleadsagent.ai) | [Agent Skills™](https://github.com/itallstartedwithaidea/agent-skills) | MIT License

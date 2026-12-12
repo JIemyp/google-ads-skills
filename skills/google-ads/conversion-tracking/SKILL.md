@@ -9,8 +9,6 @@ description: >-
 
 # Conversion Tracking
 
-Part of [Agent Skills™](https://github.com/itallstartedwithaidea/agent-skills) by [googleadsagent.ai™](https://googleadsagent.ai)
-
 ## Description
 
 The Conversion Tracking skill provides end-to-end management of Google Ads conversion measurement infrastructure. Accurate conversion tracking is the foundation of every optimization decision — without it, bid strategies, budget allocation, and keyword valuations are operating blind. This skill handles setup, validation, debugging, and attribution modeling across the full conversion stack: Google tag, enhanced conversions, offline conversion imports, and conversion value rules.
@@ -79,6 +77,10 @@ flowchart TD
 ```
 
 ## Implementation
+
+> **Data in Handoff:** pull account data read-only with the gads CLI, for example
+> `handoff-with GOOGLE_SERVICE_ACCOUNT_JSON,GREESPI_ADS_DEVELOPER_TOKEN,GOOGLE_ADS_CUSTOMER_ID -- "${CLAUDE_PLUGIN_ROOT}/scripts/gads/gads" query "SELECT ... FROM ..." --format csv --out result.csv`.
+> Credentials come only from `handoff-with`; see `google-ads-connection`. Deliver findings as task documents or attachments. Any change to the account goes through `google-ads-write`.
 
 Conversion tracking validation and debugging framework:
 
@@ -213,14 +215,6 @@ function configureAttribution(customerId, config) {
 }
 ```
 
-## Integration with Buddy™ Agent
-
-Conversion Tracking is the measurement foundation of the entire Buddy™ Agent platform. Before any optimization skill activates, Buddy™ runs the conversion validation pipeline to ensure data integrity. If tracking issues are detected, Buddy™ alerts the user and pauses optimization recommendations until the measurement foundation is sound.
-
-Buddy™ continuously monitors conversion data for anomalies: sudden drops in conversion volume, unexpected changes in conversion rate, value discrepancies between Google Ads and backend systems, and tag firing failures. These anomalies trigger automated diagnostic workflows that identify root causes and suggest fixes.
-
-For accounts with offline conversions, Buddy™ manages the automated import pipeline, ensuring CRM data flows back to Google Ads on schedule with proper GCLID matching. The platform tracks import success rates, identifies matching failures, and reconciles conversion data across platforms.
-
 ## Best Practices
 
 1. Validate conversion tracking monthly by comparing Google Ads data against backend/CRM records
@@ -249,12 +243,7 @@ For accounts with offline conversions, Buddy™ manages the automated import pip
 - [Google Ads Audit](../google-ads-audit/) - Conversion tracking validation is a foundational audit category
 - [Budget Optimization](../budget-optimization/) - Accurate conversion data is essential for reliable budget allocation
 - [Remarketing Strategy](../remarketing-strategy/) - Conversion events define post-conversion audience segments
-- [Knowledge Base Injection](../../ai-agent-engineering/knowledge-base-injection/) - Domain patterns power automated conversion tracking diagnostics
 
 ## Keywords
 
 conversion tracking, google tag, gtag, enhanced conversions, offline conversions, GCLID, conversion import, attribution modeling, data-driven attribution, conversion value rules, conversion actions, conversion debugging, conversion setup, google ads conversions, conversion validation
-
----
-
-© 2026 [googleadsagent.ai™](https://googleadsagent.ai) | [Agent Skills™](https://github.com/itallstartedwithaidea/agent-skills) | MIT License

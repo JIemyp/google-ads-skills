@@ -8,8 +8,6 @@ description: >-
 
 # Campaign Experiments
 
-Part of [Agent Skills™](https://github.com/itallstartedwithaidea/agent-skills) by [googleadsagent.ai™](https://googleadsagent.ai)
-
 ## Description
 
 This skill plans Google Ads experiments and reads their results. It turns an idea into one testable change, works out whether the campaign has enough traffic to show a difference, and stops people from calling a winner too early.
@@ -22,6 +20,10 @@ This skill plans Google Ads experiments and reads their results. It turns an ide
 - User is thinking about AI Max or leaving Dynamic Search Ads
 
 ## Implementation
+
+> **Data in Handoff:** run the GAQL in this skill with the gads CLI (read-only), for example
+> `handoff-with GOOGLE_SERVICE_ACCOUNT_JSON,GREESPI_ADS_DEVELOPER_TOKEN,GOOGLE_ADS_CUSTOMER_ID -- "${CLAUDE_PLUGIN_ROOT}/scripts/gads/gads" query --file q.sql --format csv --out result.csv`.
+> Credentials come only from `handoff-with`; see `google-ads-connection`. Attach results to the task as documents. Any change to the account goes through `google-ads-write`.
 
 ### 1. Write the test down first
 
@@ -114,7 +116,3 @@ Then pull cost, conversions and value for the campaigns in each arm over the sam
 ## Keywords
 
 google ads experiments, ab test, campaign experiment, ad variations, sample size, statistical significance, ai max test, dsa migration
-
----
-
-© 2026 [googleadsagent.ai™](https://googleadsagent.ai) | [Agent Skills™](https://github.com/itallstartedwithaidea/agent-skills) | MIT License

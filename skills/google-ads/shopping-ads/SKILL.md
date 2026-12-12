@@ -8,8 +8,6 @@ description: >-
 
 # Shopping Ads
 
-Part of [Agent Skills™](https://github.com/itallstartedwithaidea/agent-skills) by [googleadsagent.ai™](https://googleadsagent.ai)
-
 ## Description
 
 The Shopping Ads skill delivers end-to-end management of Google Shopping campaigns and Merchant Center product feeds. Shopping ads are the highest-intent ad format in Google's ecosystem — users see the product image, price, and merchant name before clicking, resulting in qualified traffic with strong purchase intent. The difference between mediocre and exceptional Shopping performance almost always comes down to feed quality and campaign structure.
@@ -236,14 +234,6 @@ function analyzeCompetitivePricing(products, benchmarkData) {
 }
 ```
 
-## Integration with Buddy™ Agent
-
-Shopping Ads is a core e-commerce skill within Buddy™ Agent. The platform connects directly to Merchant Center, running continuous feed audits that detect disapprovals, attribute issues, and optimization opportunities in real time. When products get disapproved, Buddy™ immediately notifies the user with the specific violation and a fix recommendation.
-
-Buddy™ automates supplemental feed management, updating custom labels based on rolling performance data without manual CSV uploads. The platform generates and applies custom label assignments on a configurable schedule (daily or weekly), ensuring bid strategies always reflect current product performance.
-
-For competitive pricing, Buddy™ monitors price benchmark data and alerts users when their products become uncompetitive. It connects pricing intelligence with bid strategy, automatically reducing bids on overpriced products and increasing bids on price-competitive items to maximize ROAS.
-
 ## Best Practices
 
 1. Front-load product titles with the most search-relevant attributes (brand, product type, key feature)
@@ -271,12 +261,7 @@ For competitive pricing, Buddy™ monitors price benchmark data and alerts users
 - [PMax Optimization](../pmax-optimization/) - Product feed quality directly impacts Performance Max Shopping placements
 - [Competitor Analysis](../competitor-analysis/) - Competitive pricing intelligence drives Shopping bid strategy adjustments
 - [Remarketing Strategy](../remarketing-strategy/) - Dynamic remarketing uses product feed data for personalized product ads
-- [MCP Server Creation](../../ai-agent-engineering/mcp-server-creation/) - Merchant Center integration via MCP enables automated feed management tools
 
 ## Keywords
 
 shopping ads, product feed, merchant center, feed optimization, custom labels, supplemental feeds, product titles, shopping campaigns, google shopping, product listing ads, competitive pricing, local inventory ads, free listings, shopping ROAS, product feed audit
-
----
-
-© 2026 [googleadsagent.ai™](https://googleadsagent.ai) | [Agent Skills™](https://github.com/itallstartedwithaidea/agent-skills) | MIT License

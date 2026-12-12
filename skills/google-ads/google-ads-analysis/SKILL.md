@@ -10,8 +10,6 @@ description: >-
 
 # Google Ads Analysis
 
-Part of [Agent Skills™](https://github.com/itallstartedwithaidea/agent-skills) by [googleadsagent.ai™](https://googleadsagent.ai)
-
 ## Description
 
 This skill answers reporting questions about a Google Ads account. It supplies GAQL queries checked against Google Ads API v26, the rules that make a query fail, and a fixed way to present the answer. It reads only and never changes the account.
@@ -25,6 +23,10 @@ This skill answers reporting questions about a Google Ads account. It supplies G
 - User asks about impression share lost to budget or rank
 
 ## Implementation
+
+> **Data in Handoff:** run the GAQL in this skill with the gads CLI (read-only), for example
+> `handoff-with GOOGLE_SERVICE_ACCOUNT_JSON,GREESPI_ADS_DEVELOPER_TOKEN,GOOGLE_ADS_CUSTOMER_ID -- "${CLAUDE_PLUGIN_ROOT}/scripts/gads/gads" query --file q.sql --format csv --out result.csv`.
+> Credentials come only from `handoff-with`; see `google-ads-connection`. Attach results to the task as documents. Any change to the account goes through `google-ads-write`.
 
 ### Before you query
 
@@ -149,12 +151,8 @@ def totals(rows):
 - [Performance Diagnosis](../performance-diagnosis/) - Find out why a number moved
 - [Google Ads Math](../google-ads-math/) - Forecasts and break-even targets
 - [Google Ads Audit](../google-ads-audit/) - Review the whole account
-- [Google Ads MCP Connection](../google-ads-mcp/) - Connect an agent to live data
+- [Google Ads Connection](../google-ads-connection/) - Connect an agent to live data
 
 ## Keywords
 
 gaql, google ads query language, campaign performance, google ads reporting, impression share, cost micros, period comparison
-
----
-
-© 2026 [googleadsagent.ai™](https://googleadsagent.ai) | [Agent Skills™](https://github.com/itallstartedwithaidea/agent-skills) | MIT License

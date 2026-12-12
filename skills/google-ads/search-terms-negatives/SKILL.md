@@ -8,8 +8,6 @@ description: >-
 
 # Search Terms and Negative Keywords
 
-Part of [Agent Skills™](https://github.com/itallstartedwithaidea/agent-skills) by [googleadsagent.ai™](https://googleadsagent.ai)
-
 ## Description
 
 This skill turns the search terms report into decisions: keep, add as a keyword, or exclude. It covers negative match types, where each negative belongs, and a conflict check that stops a negative blocking something that sells. It covers Search, AI Max and Performance Max.
@@ -23,6 +21,10 @@ This skill turns the search terms report into decisions: keep, add as a keyword,
 - User asks what Performance Max is matching to
 
 ## Implementation
+
+> **Data in Handoff:** run the GAQL in this skill with the gads CLI (read-only), for example
+> `handoff-with GOOGLE_SERVICE_ACCOUNT_JSON,GREESPI_ADS_DEVELOPER_TOKEN,GOOGLE_ADS_CUSTOMER_ID -- "${CLAUDE_PLUGIN_ROOT}/scripts/gads/gads" query --file q.sql --format csv --out result.csv`.
+> Credentials come only from `handoff-with`; see `google-ads-connection`. Attach results to the task as documents. Any change to the account goes through `google-ads-write`.
 
 ### 1. Pull the terms
 
@@ -160,7 +162,3 @@ Show the user any conflict and let them choose. Make changes through [Safe Googl
 ## Keywords
 
 search terms, negative keywords, wasted spend, negative keyword conflicts, match types, ai max search terms, pmax search terms, n-gram
-
----
-
-© 2026 [googleadsagent.ai™](https://googleadsagent.ai) | [Agent Skills™](https://github.com/itallstartedwithaidea/agent-skills) | MIT License

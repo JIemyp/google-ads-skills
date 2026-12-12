@@ -8,8 +8,6 @@ description: >-
 
 # Keyword Research
 
-Part of [Agent Skills™](https://github.com/itallstartedwithaidea/agent-skills) by [googleadsagent.ai™](https://googleadsagent.ai)
-
 ## Description
 
 The Keyword Research skill delivers a systematic approach to keyword discovery, expansion, and optimization for Google Ads campaigns. Starting from seed keywords, it builds comprehensive keyword universes through multiple expansion vectors: semantic variations, competitor keyword mining, search term report analysis, long-tail discovery, and intent-based grouping. The result is a structured keyword strategy that maximizes relevant coverage while minimizing wasted spend.
@@ -77,6 +75,10 @@ flowchart TD
 ```
 
 ## Implementation
+
+> **Data in Handoff:** pull account data read-only with the gads CLI, for example
+> `handoff-with GOOGLE_SERVICE_ACCOUNT_JSON,GREESPI_ADS_DEVELOPER_TOKEN,GOOGLE_ADS_CUSTOMER_ID -- "${CLAUDE_PLUGIN_ROOT}/scripts/gads/gads" query "SELECT ... FROM ..." --format csv --out result.csv`.
+> Credentials come only from `handoff-with`; see `google-ads-connection`. Deliver findings as task documents or attachments. Any change to the account goes through `google-ads-write`. Keyword Planner data comes from `gads keyword-ideas` (seeds, URL, geo, language) and `gads keyword-metrics`; both batch seeds (20 per request) with backoff because Keyword Planner is rate limited and Explorer-level tokens get about 2,880 operations a day. Keyword Planner needs Basic access on the developer token.
 
 Keyword expansion and match type assignment engine:
 
@@ -182,14 +184,6 @@ function groupKeywordsIntoAdGroups(keywords, maxPerGroup = 20) {
 }
 ```
 
-## Integration with Buddy™ Agent
-
-The Keyword Research skill serves as the strategic foundation within Buddy™ Agent. When a user connects their account, Buddy™ immediately analyzes existing keyword coverage and identifies expansion opportunities. The skill runs continuously in the background, monitoring search term reports for emerging query patterns and new negative keyword candidates.
-
-Buddy™ presents keyword recommendations through an interactive interface where users can approve, modify, or reject suggestions before they're applied. Approved keywords flow into the appropriate campaigns with match types and bids pre-configured based on predicted performance. Negative keywords are automatically categorized and applied at the correct level.
-
-The skill cross-references with the Competitor Analysis skill to identify keyword gaps where competitors are capturing traffic the account is missing, and feeds into the Ad Copy Generation skill to ensure new keywords have corresponding ad copy.
-
 ## Best Practices
 
 1. Start with 5-10 core seed keywords that represent your highest-value products or services
@@ -217,12 +211,7 @@ The skill cross-references with the Competitor Analysis skill to identify keywor
 - [Ad Copy Generation](../ad-copy-generation/) - New keywords require corresponding ad copy with keyword-ad alignment
 - [Competitor Analysis](../competitor-analysis/) - Competitor keyword gaps reveal expansion opportunities
 - [Quality Score Optimization](../quality-score-optimization/) - Keyword Quality Scores guide match type and ad group restructuring decisions
-- [Knowledge Base Injection](../../ai-agent-engineering/knowledge-base-injection/) - Domain knowledge patterns power automated keyword intent classification
 
 ## Keywords
 
 keyword research, keyword expansion, negative keywords, match type optimization, broad match, phrase match, exact match, search term mining, keyword grouping, ad group structure, long-tail keywords, keyword intent, keyword strategy, google ads keywords, ppc keywords
-
----
-
-© 2026 [googleadsagent.ai™](https://googleadsagent.ai) | [Agent Skills™](https://github.com/itallstartedwithaidea/agent-skills) | MIT License

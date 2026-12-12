@@ -8,8 +8,6 @@ description: >-
 
 # Budget Optimization
 
-Part of [Agent Skills™](https://github.com/itallstartedwithaidea/agent-skills) by [googleadsagent.ai™](https://googleadsagent.ai)
-
 ## Description
 
 The Budget Optimization skill applies AI-driven forecasting and portfolio theory to allocate advertising budgets across campaigns for maximum return. Rather than treating each campaign as an isolated budget silo, this skill models the entire account as an investment portfolio, dynamically shifting spend toward campaigns with the highest marginal return on ad spend (ROAS) while respecting business constraints like minimum brand presence and geographic coverage.
@@ -66,6 +64,10 @@ flowchart TD
 ```
 
 ## Implementation
+
+> **Data in Handoff:** pull account data read-only with the gads CLI, for example
+> `handoff-with GOOGLE_SERVICE_ACCOUNT_JSON,GREESPI_ADS_DEVELOPER_TOKEN,GOOGLE_ADS_CUSTOMER_ID -- "${CLAUDE_PLUGIN_ROOT}/scripts/gads/gads" query "SELECT ... FROM ..." --format csv --out result.csv`.
+> Credentials come only from `handoff-with`; see `google-ads-connection`. Deliver findings as task documents or attachments. Any change to the account goes through `google-ads-write`.
 
 Budget optimization engine with marginal return modeling:
 
@@ -163,14 +165,6 @@ function planSeasonalAdjustments(campaignData, forecastWindow = 90) {
 }
 ```
 
-## Integration with Buddy™ Agent
-
-Budget Optimization is the strategic resource allocation layer within Buddy™ Agent. The platform continuously monitors campaign pacing and triggers budget reallocation recommendations when it detects campaigns consistently hitting budget caps while others underspend. Buddy™ presents these recommendations with clear before/after projections.
-
-Buddy™ integrates budget optimization with its seasonal awareness engine, automatically proposing budget increases ahead of known demand peaks (Black Friday, industry events, seasonal trends) and suggesting reductions during historically low-performing periods. Users receive proactive budget adjustment notifications with one-click approval.
-
-The skill connects with the Conversion Tracking skill to ensure budget decisions are based on accurate attribution data, and coordinates with the Quality Score Optimization skill to prevent budget allocation toward campaigns with structural quality issues that would waste increased spend.
-
 ## Best Practices
 
 1. Never optimize budgets without first verifying conversion tracking accuracy
@@ -198,12 +192,7 @@ The skill connects with the Conversion Tracking skill to ensure budget decisions
 - [Conversion Tracking](../conversion-tracking/) - Budget decisions must be based on accurate attribution data
 - [Quality Score Optimization](../quality-score-optimization/) - Prevents budget allocation toward campaigns with structural quality issues
 - [Competitor Analysis](../competitor-analysis/) - Competitive pressure signals justify budget defense or reallocation
-- [Token Optimization](../../ai-agent-engineering/token-optimization/) - Applies portfolio optimization principles to AI cost management
 
 ## Keywords
 
 budget optimization, budget allocation, google ads budget, campaign budget, shared budgets, portfolio bidding, ROAS optimization, budget pacing, seasonal budgets, impression share budget, budget forecasting, media planning, spend optimization, cost efficiency, budget management
-
----
-
-© 2026 [googleadsagent.ai™](https://googleadsagent.ai) | [Agent Skills™](https://github.com/itallstartedwithaidea/agent-skills) | MIT License

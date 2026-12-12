@@ -8,8 +8,6 @@ description: >-
 
 # Ad Assets
 
-Part of [Agent Skills™](https://github.com/itallstartedwithaidea/agent-skills) by [googleadsagent.ai™](https://googleadsagent.ai)
-
 ## Description
 
 This skill plans and checks the assets that appear with Google ads, such as sitelinks, callouts and calls. It finds missing types, writes copy that fits the limits, and uses only facts the business can back up.
@@ -22,6 +20,10 @@ This skill plans and checks the assets that appear with Google ads, such as site
 - A new campaign needs its assets
 
 ## Implementation
+
+> **Data in Handoff:** run the GAQL in this skill with the gads CLI (read-only), for example
+> `handoff-with GOOGLE_SERVICE_ACCOUNT_JSON,GREESPI_ADS_DEVELOPER_TOKEN,GOOGLE_ADS_CUSTOMER_ID -- "${CLAUDE_PLUGIN_ROOT}/scripts/gads/gads" query --file q.sql --format csv --out result.csv`.
+> Credentials come only from `handoff-with`; see `google-ads-connection`. Attach results to the task as documents. Any change to the account goes through `google-ads-write`.
 
 ### What to add
 
@@ -107,7 +109,3 @@ Take prices, offers, years in business, ratings and guarantees from the client's
 ## Keywords
 
 ad extensions, sitelinks, callouts, structured snippets, image assets, call assets, price assets, promotion assets, lead form, business name
-
----
-
-© 2026 [googleadsagent.ai™](https://googleadsagent.ai) | [Agent Skills™](https://github.com/itallstartedwithaidea/agent-skills) | MIT License

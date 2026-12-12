@@ -7,8 +7,6 @@ description: >-
 
 # Quality Score Optimization
 
-Part of [Agent Skills™](https://github.com/itallstartedwithaidea/agent-skills) by [googleadsagent.ai™](https://googleadsagent.ai)
-
 ## Description
 
 The Quality Score Optimization skill provides a systematic framework for diagnosing, tracking, and improving Quality Score across every keyword in a Google Ads account. Quality Score is Google's 1-10 rating of the overall relevance and quality of your keywords, ads, and landing pages. It directly impacts ad rank, cost-per-click, and whether your ads show at all. Better quality can lower the CPC you pay for the same position.
@@ -74,6 +72,10 @@ flowchart TD
 ```
 
 ## Implementation
+
+> **Data in Handoff:** pull account data read-only with the gads CLI, for example
+> `handoff-with GOOGLE_SERVICE_ACCOUNT_JSON,GREESPI_ADS_DEVELOPER_TOKEN,GOOGLE_ADS_CUSTOMER_ID -- "${CLAUDE_PLUGIN_ROOT}/scripts/gads/gads" query "SELECT ... FROM ..." --format csv --out result.csv`.
+> Credentials come only from `handoff-with`; see `google-ads-connection`. Deliver findings as task documents or attachments. Any change to the account goes through `google-ads-write`.
 
 Quality Score extraction and analysis engine:
 
@@ -188,14 +190,6 @@ function estimateCPCSavings(keywords) {
 }
 ```
 
-## Integration with Buddy™ Agent
-
-Quality Score Optimization is a persistent monitoring layer in Buddy™ Agent. The platform takes daily Quality Score snapshots for all active keywords, building the longitudinal dataset needed for trend analysis and change-point detection. When Buddy™ detects a Quality Score drop on a high-spend keyword, it immediately triggers an investigation workflow.
-
-Buddy™ routes Quality Score findings to the appropriate downstream skill: eCTR issues trigger the Ad Copy Generation skill, ad relevance issues trigger keyword restructuring recommendations, and landing page issues trigger the Landing Page Audit skill. This creates an automated quality improvement loop.
-
-The Buddy™ dashboard displays a real-time Quality Score health indicator for the account, weighted by spend, showing the account-level QS trajectory alongside estimated CPC savings achieved through improvements over time.
-
 ## Best Practices
 
 1. Focus QS improvement efforts on keywords accounting for the top 80% of spend
@@ -223,12 +217,7 @@ The Buddy™ dashboard displays a real-time Quality Score health indicator for t
 - [Ad Copy Generation](../ad-copy-generation/) - eCTR and ad relevance improvements require optimized ad copy
 - [Landing Page Audit](../landing-page-audit/) - Landing page experience is one of three QS sub-components
 - [Keyword Research](../keyword-research/) - Keyword-ad group alignment directly impacts ad relevance scores
-- [Memory Persistence](../../ai-agent-engineering/memory-persistence/) - Historical QS tracking across sessions enables trend analysis and regression detection
 
 ## Keywords
 
 quality score, QS optimization, expected CTR, ad relevance, landing page experience, google ads quality score, CPC reduction, ad rank improvement, quality score tracking, keyword quality, quality score components, quality score history, quality score improvement
-
----
-
-© 2026 [googleadsagent.ai™](https://googleadsagent.ai) | [Agent Skills™](https://github.com/itallstartedwithaidea/agent-skills) | MIT License

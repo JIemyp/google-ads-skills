@@ -8,8 +8,6 @@ description: >-
 
 # Demand Gen Campaigns
 
-Part of [Agent Skills™](https://github.com/itallstartedwithaidea/agent-skills) by [googleadsagent.ai™](https://googleadsagent.ai)
-
 ## Description
 
 This skill plans and reviews Demand Gen campaigns, which run image, carousel and video ads on YouTube, Shorts, Discover, Gmail and the Google Display Network. It covers audiences, channel choice, creative, bidding and fair measurement.
@@ -23,6 +21,10 @@ This skill plans and reviews Demand Gen campaigns, which run image, carousel and
 - User asks whether Demand Gen is working
 
 ## Implementation
+
+> **Data in Handoff:** run the GAQL in this skill with the gads CLI (read-only), for example
+> `handoff-with GOOGLE_SERVICE_ACCOUNT_JSON,GREESPI_ADS_DEVELOPER_TOKEN,GOOGLE_ADS_CUSTOMER_ID -- "${CLAUDE_PLUGIN_ROOT}/scripts/gads/gads" query --file q.sql --format csv --out result.csv`.
+> Credentials come only from `handoff-with`; see `google-ads-connection`. Attach results to the task as documents. Any change to the account goes through `google-ads-write`.
 
 ### When it fits
 
@@ -106,7 +108,3 @@ View-through conversions are people who saw an ad and converted later without cl
 ## Keywords
 
 demand gen, discovery ads, youtube shorts ads, gmail ads, lookalike segments, channel controls, view-through conversions, paid social
-
----
-
-© 2026 [googleadsagent.ai™](https://googleadsagent.ai) | [Agent Skills™](https://github.com/itallstartedwithaidea/agent-skills) | MIT License

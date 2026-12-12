@@ -8,8 +8,6 @@ description: >-
 
 # Landing Page Audit
 
-Part of [Agent Skills™](https://github.com/itallstartedwithaidea/agent-skills) by [googleadsagent.ai™](https://googleadsagent.ai)
-
 ## Description
 
 The Landing Page Audit skill performs comprehensive evaluations of post-click experiences, combining technical performance analysis with conversion rate optimization (CRO) assessment. Landing page quality directly impacts Google Ads Quality Score, conversion rates, and ultimately the profitability of every advertising dollar. This skill audits the three pillars of landing page effectiveness: speed, relevance, and persuasion.
@@ -34,7 +32,7 @@ The relevance and CRO layer evaluates message match between ad copy and landing 
 
 ```mermaid
 flowchart TD
-    A[Landing Page URL] --> B[Parallel Analysis Pipeline]
+    A[Landing Page URL] --> B[Analysis Pipeline]
 
     B --> C[Technical Performance]
     B --> D[Content & Relevance]
@@ -219,14 +217,6 @@ function auditForm(formData) {
 }
 ```
 
-## Integration with Buddy™ Agent
-
-The Landing Page Audit skill operates within Buddy™ Agent as the post-click quality assurance layer. When the Google Ads Audit detects "below average" landing page experience scores on high-spend keywords, Buddy™ automatically triggers landing page audits for the associated URLs with the relevant ad copy and keywords pre-loaded for message match analysis.
-
-Buddy™ maintains a landing page performance database, tracking Core Web Vitals and conversion rates for every URL receiving ad traffic. It detects performance regressions (speed degradation, CLS increases after site updates) and alerts users before Quality Score impacts materialize. The platform also monitors message match when ad copy changes, ensuring landing page content stays aligned with updated messaging.
-
-For agencies managing multiple clients, Buddy™ aggregates landing page insights across accounts, identifying systematic issues (common CMS performance problems, shared template weaknesses) that can be addressed at scale.
-
 ## Best Practices
 
 1. Target LCP under 2.5 seconds on mobile as the single most impactful speed metric
@@ -254,12 +244,7 @@ For agencies managing multiple clients, Buddy™ aggregates landing page insight
 - [Quality Score Optimization](../quality-score-optimization/) - Landing page experience is one of three Quality Score sub-components
 - [Ad Copy Generation](../ad-copy-generation/) - Message match between ad copy and landing page content affects relevance and conversions
 - [Conversion Tracking](../conversion-tracking/) - Landing page CRO improvements directly impact conversion rates and tracking accuracy
-- [Long-Horizon Workflows](../../ai-agent-engineering/long-horizon-workflows/) - Multi-page site audits benefit from phased, checkpointed workflow execution
 
 ## Keywords
 
 landing page audit, core web vitals, page speed, conversion rate optimization, CRO, message match, CTA optimization, form optimization, mobile landing page, landing page experience, quality score landing page, LCP, INP, CLS, page performance
-
----
-
-© 2026 [googleadsagent.ai™](https://googleadsagent.ai) | [Agent Skills™](https://github.com/itallstartedwithaidea/agent-skills) | MIT License

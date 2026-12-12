@@ -8,8 +8,6 @@ description: >-
 
 # Competitor Analysis
 
-Part of [Agent Skills™](https://github.com/itallstartedwithaidea/agent-skills) by [googleadsagent.ai™](https://googleadsagent.ai)
-
 ## Description
 
 The Competitor Analysis skill transforms Google Ads auction data into actionable competitive intelligence. By systematically analyzing auction insights, ad preview results, and competitive metrics, this skill maps the competitive landscape across every campaign and keyword. It identifies who you're competing against, how often they appear alongside your ads, and where you're winning or losing the visibility battle.
@@ -197,14 +195,6 @@ function generateCompetitiveStrategy(competitors, marketShare) {
 }
 ```
 
-## Integration with Buddy™ Agent
-
-Competitor Analysis runs as a continuous intelligence layer within Buddy™ Agent. The platform pulls auction insights data daily, building a longitudinal competitive database that reveals trends invisible in point-in-time snapshots. Buddy™ detects competitive shifts — a new entrant appearing across multiple campaigns, an existing competitor increasing aggression, or a competitor withdrawing from a segment.
-
-When Buddy™ detects competitive threats (rising position-above rates, declining outranking share), it triggers proactive notifications with specific defensive recommendations. Conversely, when it detects competitor withdrawal (declining overlap rates), it recommends budget reallocation to capture the vacated impression share.
-
-The skill feeds into the Budget Optimization skill (competitive pressure increases justify budget defense), the Ad Copy Generation skill (competitor messaging gaps inform copy strategy), and the Keyword Research skill (competitor coverage gaps reveal expansion opportunities).
-
 ## Best Practices
 
 1. Review auction insights at campaign and keyword levels for different competitive perspectives
@@ -232,12 +222,7 @@ The skill feeds into the Budget Optimization skill (competitive pressure increas
 - [Keyword Research](../keyword-research/) - Competitor keyword mining reveals coverage gaps and expansion opportunities
 - [Ad Copy Generation](../ad-copy-generation/) - Competitor messaging analysis informs ad copy differentiation strategy
 - [Budget Optimization](../budget-optimization/) - Competitive pressure data drives budget defense and reallocation decisions
-- [Proactive Intelligence](../../ai-agent-engineering/proactive-intelligence/) - Autonomous web search for real-time competitive intelligence
 
 ## Keywords
 
 competitor analysis, auction insights, impression share, overlap rate, position above rate, outranking share, competitive intelligence, market share, google ads competition, competitive strategy, competitor ads, competitive landscape, search competition, bid competition, competitive monitoring
-
----
-
-© 2026 [googleadsagent.ai™](https://googleadsagent.ai) | [Agent Skills™](https://github.com/itallstartedwithaidea/agent-skills) | MIT License

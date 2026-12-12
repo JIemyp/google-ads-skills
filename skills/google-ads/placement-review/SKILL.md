@@ -8,8 +8,6 @@ description: >-
 
 # Placement Review
 
-Part of [Agent Skills™](https://github.com/itallstartedwithaidea/agent-skills) by [googleadsagent.ai™](https://googleadsagent.ai)
-
 ## Description
 
 This skill reviews where Display, YouTube and Performance Max ads appeared, and builds an exclusion list the user can check before it goes live. It looks at relevance and real results, not just click rate.
@@ -23,6 +21,10 @@ This skill reviews where Display, YouTube and Performance Max ads appeared, and 
 - User asks which placements Performance Max uses
 
 ## Implementation
+
+> **Data in Handoff:** run the GAQL in this skill with the gads CLI (read-only), for example
+> `handoff-with GOOGLE_SERVICE_ACCOUNT_JSON,GREESPI_ADS_DEVELOPER_TOKEN,GOOGLE_ADS_CUSTOMER_ID -- "${CLAUDE_PLUGIN_ROOT}/scripts/gads/gads" query --file q.sql --format csv --out result.csv`.
+> Credentials come only from `handoff-with`; see `google-ads-connection`. Attach results to the task as documents. Any change to the account goes through `google-ads-write`.
 
 ### Display and YouTube
 
@@ -113,7 +115,3 @@ Show the list with the reason for each line, and make changes through [Safe Goog
 ## Keywords
 
 placements, youtube placements, display network, placement exclusions, brand safety, mobile app exclusions, pmax placements, content suitability
-
----
-
-© 2026 [googleadsagent.ai™](https://googleadsagent.ai) | [Agent Skills™](https://github.com/itallstartedwithaidea/agent-skills) | MIT License

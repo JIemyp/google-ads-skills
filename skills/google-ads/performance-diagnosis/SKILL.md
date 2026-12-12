@@ -9,8 +9,6 @@ description: >-
 
 # Performance Diagnosis
 
-Part of [Agent Skills™](https://github.com/itallstartedwithaidea/agent-skills) by [googleadsagent.ai™](https://googleadsagent.ai)
-
 ## Description
 
 This skill finds the cause of a change in Google Ads performance. It checks causes in the order that rules out the most first, and ends with one stated cause, the evidence, and what would prove it wrong.
@@ -23,6 +21,10 @@ This skill finds the cause of a change in Google Ads performance. It checks caus
 - A weekly report shows a change nobody planned
 
 ## Implementation
+
+> **Data in Handoff:** run the GAQL in this skill with the gads CLI (read-only), for example
+> `handoff-with GOOGLE_SERVICE_ACCOUNT_JSON,GREESPI_ADS_DEVELOPER_TOKEN,GOOGLE_ADS_CUSTOMER_ID -- "${CLAUDE_PLUGIN_ROOT}/scripts/gads/gads" query --file q.sql --format csv --out result.csv`.
+> Credentials come only from `handoff-with`; see `google-ads-connection`. Attach results to the task as documents. Any change to the account goes through `google-ads-write`.
 
 ### 1. Pin down the change
 
@@ -149,7 +151,3 @@ Would change my mind: store orders also falling on those dates.
 ## Keywords
 
 conversions dropped, cpa increased, ads not showing, campaign not spending, change history, performance drop, root cause, conversion lag
-
----
-
-© 2026 [googleadsagent.ai™](https://googleadsagent.ai) | [Agent Skills™](https://github.com/itallstartedwithaidea/agent-skills) | MIT License

@@ -1,0 +1,40 @@
+{
+  "name": "google-ads-skills",
+  "version": "1.2.0-handoff.1",
+  "description": "Google Ads agent skills adapted for the Handoff platform: gads CLI instead of MCP, owner-approved safe writes, pre-flight and review checklists.",
+  "author": {
+    "name": "Handoff adaptation of itallstartedwithaidea/agent-skills (MIT)"
+  },
+  "license": "MIT",
+  "skills": [
+    "./skills/google-ads/account-structure",
+    "./skills/google-ads/ad-assets",
+    "./skills/google-ads/ad-copy-generation",
+    "./skills/google-ads/audience-targeting",
+    "./skills/google-ads/bidding-strategy",
+    "./skills/google-ads/budget-optimization",
+    "./skills/google-ads/campaign-experiments",
+    "./skills/google-ads/competitor-analysis",
+    "./skills/google-ads/conversion-tracking",
+    "./skills/google-ads/demand-gen",
+    "./skills/google-ads/google-ads-analysis",
+    "./skills/google-ads/google-ads-audit",
+    "./skills/google-ads/google-ads-connection",
+    "./skills/google-ads/google-ads-math",
+    "./skills/google-ads/google-ads-preflight",
+    "./skills/google-ads/google-ads-scripts",
+    "./skills/google-ads/google-ads-team-checklist",
+    "./skills/google-ads/google-ads-write",
+    "./skills/google-ads/keyword-research",
+    "./skills/google-ads/landing-page-audit",
+    "./skills/google-ads/offline-enhanced-conversions",
+    "./skills/google-ads/performance-diagnosis",
+    "./skills/google-ads/placement-review",
+    "./skills/google-ads/pmax-optimization",
+    "./skills/google-ads/quality-score-optimization",
+    "./skills/google-ads/remarketing-strategy",
+    "./skills/google-ads/search-terms-cleanup",
+    "./skills/google-ads/search-terms-negatives",
+    "./skills/google-ads/shopping-ads"
+  ]
+}

@@ -9,15 +9,13 @@ description: >-
 
 # Google Ads Account Audit
 
-Part of [Agent Skills™](https://github.com/itallstartedwithaidea/agent-skills) by [googleadsagent.ai™](https://googleadsagent.ai)
-
 ## Description
 
 The Google Ads Account Audit skill executes a comprehensive, pattern-driven analysis of any Google Ads account using a knowledge base of audit patterns. It covers 20 audit categories: Campaign Structure, Bidding, Keywords, Ad Copy, Performance Max, Shopping, Audiences, Conversions, Budget, Quality Score, Search Terms, Display, Video/YouTube, Remarketing, Reporting, Account Structure, Landing Pages, Competitive Strategy, Automation, and Policy Compliance.
 
 Each pattern in the knowledge base encodes a specific anti-pattern, threshold, or best practice violation. The audit engine evaluates account data against these patterns, generates severity-scored findings, and produces prioritized recommendations with estimated impact. Findings are grouped by category and ranked by potential revenue impact, giving advertisers a clear roadmap for improvement.
 
-The audit integrates directly with the Buddy™ Agent platform, enabling continuous monitoring rather than point-in-time snapshots. When deployed as a recurring audit, the skill tracks pattern resolution over time, measures improvement velocity, and alerts on regression. This transforms the traditional audit from a one-off consulting deliverable into an always-on optimization layer.
+Run as a recurring audit (a recurring Handoff task), the skill tracks pattern resolution over time, measures improvement velocity, and alerts on regression. This transforms the traditional audit from a one-off consulting deliverable into an always-on optimization layer.
 
 ## Use When
 
@@ -69,7 +67,11 @@ flowchart TD
 
 ## Implementation
 
-The audit loads patterns from the knowledge base and evaluates each against live account data:
+> **Data in Handoff:** pull account data read-only with the gads CLI, for example
+> `handoff-with GOOGLE_SERVICE_ACCOUNT_JSON,GREESPI_ADS_DEVELOPER_TOKEN,GOOGLE_ADS_CUSTOMER_ID -- "${CLAUDE_PLUGIN_ROOT}/scripts/gads/gads" query "SELECT ... FROM ..." --format csv --out result.csv`.
+> Credentials come only from `handoff-with`; see `google-ads-connection`. Deliver findings as task documents or attachments. Any change to the account goes through `google-ads-write`. If the audit is split by category, delegate each part as a subtask to the matching teammate; otherwise run the categories one after another.
+
+The audit evaluates each pattern against live account data. In Handoff, pull that data with `gads query` (see the note above); the snippet below is an illustrative sketch of the pattern structure, not a script to run (the `google-ads-api` package and `gads-knowledge.js` are not part of this bundle):
 
 ```javascript
 import { GoogleAdsApi } from 'google-ads-api';
@@ -167,14 +169,6 @@ export const auditPatterns = [
 ];
 ```
 
-## Integration with Buddy™ Agent
-
-The Google Ads Audit skill is the foundational diagnostic tool in the Buddy™ Agent platform. When a user connects their Google Ads account, Buddy™ automatically triggers an initial full audit across all 20 categories. Results populate the Buddy™ dashboard with severity-coded findings and a prioritized action queue.
-
-Buddy™ uses audit findings to drive its proactive recommendation engine. Critical findings trigger immediate Slack/email notifications. High-severity findings are queued for the user's next session. The audit re-runs on a configurable schedule (daily, weekly, or monthly) to track resolution progress and detect new issues.
-
-The audit skill feeds into downstream skills: keyword findings trigger the Keyword Research skill, ad copy findings trigger Ad Copy Generation, and Quality Score findings trigger the Quality Score Optimization skill.
-
 ## Best Practices
 
 1. Run a full audit before making any account changes to establish a baseline
@@ -202,12 +196,7 @@ The audit skill feeds into downstream skills: keyword findings trigger the Keywo
 - [Keyword Research](../keyword-research/) - Keyword audit findings trigger keyword expansion and negative keyword mining
 - [Ad Copy Generation](../ad-copy-generation/) - Ad copy audit findings trigger new ad variant generation
 - [Quality Score Optimization](../quality-score-optimization/) - Quality Score findings drive targeted QS improvement workflows
-- [Parallel Agent Orchestration](../../ai-agent-engineering/parallel-agent-orchestration/) - Full account audits across 20 categories benefit from parallel subagent execution
 
 ## Keywords
 
 google ads audit, ppc audit, account health check, campaign review, google ads optimization, ad account analysis, ppc analysis, google ads best practices, campaign audit checklist, wasted spend analysis, google ads diagnostics, performance review, account structure audit, bidding audit, keyword audit
-
----
-
-© 2026 [googleadsagent.ai™](https://googleadsagent.ai) | [Agent Skills™](https://github.com/itallstartedwithaidea/agent-skills) | MIT License

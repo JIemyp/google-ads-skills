@@ -8,8 +8,6 @@ description: >-
 
 # Remarketing Strategy
 
-Part of [Agent Skills™](https://github.com/itallstartedwithaidea/agent-skills) by [googleadsagent.ai™](https://googleadsagent.ai)
-
 ## Description
 
 The Remarketing Strategy skill designs and implements cross-channel remarketing architectures that re-engage users at every stage of the conversion funnel. Remarketing is consistently the highest-ROI tactic in digital advertising because it targets users who have already demonstrated interest. This skill transforms basic "show ads to past visitors" approaches into sophisticated, funnel-aware remarketing systems with sequential messaging, frequency controls, and cross-device orchestration.
@@ -258,14 +256,6 @@ function buildExclusionMatrix() {
 }
 ```
 
-## Integration with Buddy™ Agent
-
-Remarketing Strategy is the retention and re-engagement orchestration layer within Buddy™ Agent. The platform automates the entire remarketing lifecycle: audience list creation, membership duration management, sequential messaging deployment, and frequency cap optimization.
-
-Buddy™ monitors remarketing performance by funnel stage and automatically adjusts the strategy. When it detects that a segment's conversion rate is declining (ad fatigue signal), it adjusts frequency caps downward and refreshes creative. When a segment shows strong performance, it recommends budget increases and audience expansion.
-
-The skill integrates tightly with the Audience Targeting skill for list building, the Ad Copy Generation skill for remarketing creative, and the Conversion Tracking skill to ensure post-conversion audiences are accurately defined. Buddy™ provides a unified customer journey view showing how users progress through remarketing funnels and where they convert or drop off.
-
 ## Best Practices
 
 1. Segment remarketing lists by funnel stage — never target all visitors with the same message
@@ -293,12 +283,7 @@ The skill integrates tightly with the Audience Targeting skill for list building
 - [Audience Targeting](../audience-targeting/) - Audience list building and segmentation powers remarketing list creation
 - [Ad Copy Generation](../ad-copy-generation/) - Sequential remarketing messaging requires tailored ad creative per funnel stage
 - [Conversion Tracking](../conversion-tracking/) - Accurate conversion events define post-conversion audience boundaries
-- [Entity Memory Management](../../ai-agent-engineering/entity-memory-management/) - Tracks remarketing funnel performance and audience behavior across sessions
 
 ## Keywords
 
 remarketing strategy, retargeting, RLSA, dynamic remarketing, audience segmentation, frequency capping, sequential messaging, customer journey, cross-device remarketing, remarketing lists, cart abandonment, funnel remarketing, display remarketing, youtube remarketing, remarketing best practices
-
----
-
-© 2026 [googleadsagent.ai™](https://googleadsagent.ai) | [Agent Skills™](https://github.com/itallstartedwithaidea/agent-skills) | MIT License

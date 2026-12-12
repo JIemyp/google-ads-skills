@@ -8,8 +8,6 @@ description: >-
 
 # Audience Targeting
 
-Part of [Agent Skills™](https://github.com/itallstartedwithaidea/agent-skills) by [googleadsagent.ai™](https://googleadsagent.ai)
-
 ## Description
 
 The Audience Targeting skill orchestrates Google Ads' full audience ecosystem to reach the right users at every stage of the conversion funnel. From broad prospecting with in-market and custom intent audiences to surgical remarketing with customer match and dynamic lists, this skill builds layered audience strategies that maximize reach efficiency while maintaining conversion quality.
@@ -249,14 +247,6 @@ function buildExclusionLists(strategy) {
 }
 ```
 
-## Integration with Buddy™ Agent
-
-Audience Targeting is the reach intelligence layer within Buddy™ Agent. The platform continuously analyzes conversion data to identify which audience segments drive the highest value, automatically adjusting bid modifiers and recommending new audience builds based on emerging patterns.
-
-Buddy™ manages the Customer Match lifecycle, including scheduled list refreshes from CRM integrations, match rate monitoring, and list hygiene. When match rates drop below thresholds, Buddy™ recommends data enrichment strategies. For PMax campaigns, Buddy™ evaluates audience signal quality and suggests signal refinements based on asset group performance data.
-
-The skill integrates with the Remarketing Strategy skill for advanced retargeting orchestration, and coordinates with the Conversion Tracking skill to ensure audience membership rules fire correctly based on verified conversion events.
-
 ## Best Practices
 
 The bid adjustments in the code apply to manual bidding only. Smart Bidding ignores them, so add those audiences in observation mode.
@@ -286,12 +276,7 @@ The bid adjustments in the code apply to manual bidding only. Smart Bidding igno
 - [Remarketing Strategy](../remarketing-strategy/) - Remarketing lists are a core audience type; audience targeting powers retargeting orchestration
 - [PMax Optimization](../pmax-optimization/) - Audience signals are critical inputs that accelerate Performance Max learning phases
 - [Conversion Tracking](../conversion-tracking/) - Accurate conversion events ensure audience membership rules fire correctly
-- [Entity Memory Management](../../ai-agent-engineering/entity-memory-management/) - Tracks audience segments and targeting decisions across agent sessions
 
 ## Keywords
 
 audience targeting, remarketing lists, custom audiences, in-market audiences, custom intent, customer match, audience signals, performance max audiences, lookalike audiences, remarketing, RLSA, audience segmentation, audience strategy, google ads audiences, first-party data
-
----
-
-© 2026 [googleadsagent.ai™](https://googleadsagent.ai) | [Agent Skills™](https://github.com/itallstartedwithaidea/agent-skills) | MIT License

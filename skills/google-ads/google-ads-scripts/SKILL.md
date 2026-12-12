@@ -8,8 +8,6 @@ description: >-
 
 # Google Ads Scripts
 
-Part of [Agent Skills™](https://github.com/itallstartedwithaidea/agent-skills) by [googleadsagent.ai™](https://googleadsagent.ai)
-
 ## Description
 
 This skill writes and repairs Google Ads Scripts, the JavaScript that runs inside a Google Ads account. Scripts read data with GAQL, can make changes, and can email people or write to Google Sheets. Every script here starts in report-only mode.
@@ -126,12 +124,8 @@ function main() {
 
 - [Safe Google Ads Changes](../google-ads-write/) - Rules for scripts that change things
 - [Google Ads Analysis](../google-ads-analysis/) - GAQL queries
-- [Google Ads MCP Connection](../google-ads-mcp/) - Outside access instead
+- [Google Ads Connection](../google-ads-connection/) - Outside access instead
 
 ## Keywords
 
 google ads scripts, adsapp, adsmanagerapp, mcc script, gaql script, awql migration, google sheets report, automation, budget alert
-
----
-
-© 2026 [googleadsagent.ai™](https://googleadsagent.ai) | [Agent Skills™](https://github.com/itallstartedwithaidea/agent-skills) | MIT License
