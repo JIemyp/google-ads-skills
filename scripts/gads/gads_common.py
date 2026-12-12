@@ -306,11 +306,13 @@ def explain_error(exc):
                 "Check that the service-account JSON / OAuth values are complete and current.")
     if "EXPLORER ACCESS" in blob:
         return ("Not allowed for use with Explorer access: Keyword Planner methods are not available at Explorer "
-                "level at all and need Basic access on the developer token. The owner must apply for Basic access "
-                "in the Google Ads API Center.")
+                "level at all and need Basic access. Since 09.2026 the access level belongs to the Google Cloud project "
+                "that owns the service account (or OAuth client), not to the developer token. The owner applies for "
+                "Basic in "+'Google Cloud Console (Google Ads API page of the Cloud project that owns the service account; brand verification first)'+".")
     if _has(blob, "DEVELOPER_TOKEN_NOT_APPROVED") or "EXPLORER" in blob:
         return ("Developer token access level: the token is not approved for this account "
-                "(test/explorer level). The owner must apply for a higher access level (Basic) in the API Center.")
+                "(test/explorer level). The access level now belongs to the Google Cloud project; the owner applies for "
+                "Basic in "+'Google Cloud Console (Google Ads API page of the Cloud project that owns the service account; brand verification first)'+".")
     if _has(blob, "USER_PERMISSION_DENIED"):
         return ("USER_PERMISSION_DENIED: the authorizing Google user cannot access this customer. "
                 f"Check {CUSTOMER_ID_ENV}, or set {LOGIN_CUSTOMER_ID_ENV} to the manager account that owns the link.")
