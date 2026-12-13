@@ -76,3 +76,37 @@ NOT verified against a live Editor import in this environment (no Editor here): 
 | keywords | Campaign, Ad Group, Keyword, Criterion Type (Exact/Phrase/Broad), Status, Max CPC, Final URL |
 | negatives | Campaign, Ad Group, Keyword, Criterion Type (Negative Exact/Phrase/Broad; Campaign Negative Exact/Phrase/Broad when no ad group) |
 | rsa_ads | Campaign, Ad Group, Ad type (Responsive search ad), Status, Final URL, Path 1, Path 2, Headline 1 to 15, Description 1 to 4 |
+| campaigns | Campaign, Campaign Type (Search), Networks (Google Search), Budget, Budget type (Daily), Bid Strategy Type (Maximize clicks), Maximum CPC bid limit, Languages (codes joined by `;`), Targeting method (Location of presence), EU political ads (Doesn't have EU political ads / Has EU political ads), Final URL suffix, Campaign Status (Paused) |
+| locations | Campaign, Location ID (geo target id) or Location (name) — one row per location |
+| ad_groups | Campaign, Ad Group, Ad Group Status (Paused), Max CPC |
+| editor-import.csv | All of the above in one file under one header, in the order campaigns, locations, ad groups, keywords, negatives, ads. Written only when the JSON has `campaigns` or `ad_groups` |
+
+### Campaign settings in the JSON (GR-26M-178)
+
+```json
+{
+  "campaigns": [{"name": "Brand US", "daily_budget": 27.4, "max_cpc_limit": 20, "locations": [2840],
+                 "languages": ["en"], "eu_political_ads": false,
+                 "final_url_suffix": "utm_source=google&utm_medium=cpc&utm_campaign={campaignid}&utm_content={adgroupid}&utm_term={keyword}"}],
+  "ad_groups": [{"campaign": "Brand US", "name": "Brand - Exact", "max_cpc": 15}]
+}
+```
+
+| Field | Required | Rule |
+|---|---|---|
+| campaigns[].name | yes | up to 255 characters, unique (case ignored) |
+| campaigns[].daily_budget | yes | positive number, account currency (UAH), not micros |
+| campaigns[].max_cpc_limit | yes | positive number, account currency; the Maximize clicks CPC limit. May exceed a small daily budget (Google allows it) |
+| campaigns[].locations | yes | non-empty list; integer = geo target id (2840 USA, 2826 UK, 2804 Ukraine) → `Location ID`; text = name → `Location`; no duplicates |
+| campaigns[].languages | yes | non-empty list of Editor language codes (`en`, `uk`, `de`, ...) |
+| campaigns[].eu_political_ads | yes | `true` or `false`, the declaration every new campaign needs |
+| campaigns[].final_url_suffix | no | no leading `?` / `&`, no spaces |
+| campaigns[].status, ad_groups[].status | no | only `Paused` |
+| ad_groups[].campaign, ad_groups[].name | yes | unique pair (case ignored) |
+| ad_groups[].max_cpc | no | positive number; with Maximize clicks Google uses the campaign limit |
+
+Fixed for every new campaign (not configurable): Search type, Google Search network only (no Search Partners, no Display), daily budget, Maximize clicks, presence targeting ("people in or regularly in" the locations). In combined mode every campaign named by an ad group, keyword, negative or ad must be in `campaigns`, and every ad group named by a keyword, ad-group negative or ad must be in `ad_groups`; otherwise the converter stops, because Editor would create a missing one with its own defaults. Validation of keywords and ad text is the same as before; without `campaigns` / `ad_groups` the output is exactly as before. `--encoding utf-8-sig` or `utf-16` is available if an Editor version misreads UTF-8 without BOM. Example input: `scripts/gads/examples/editor-campaigns-test.json`.
+
+The value labels of `Targeting method` and `EU political ads` are Editor UI labels that Google's column article does not list; they are constants at the top of `gads_editor.py` and are confirmed (or corrected) by the test import recorded below.
+
+Test import record: pending (Editor version, date, result).

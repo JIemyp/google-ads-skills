@@ -47,7 +47,7 @@ Do not write when any of these is missing or unclear: the account identity (the 
 |---|---|
 | Up to 25 changes of the supported kinds | `gads mutate` (below) |
 | Bulk keywords, negatives or responsive search ads (dozens, or anything over 25) | Google Ads Editor CSV from `gads editor-csv`, attached to the task for the owner to upload. Not the API |
-| New campaign or new ad group settings | Manual build steps for the owner (settings list from `google-ads-preflight`), created paused. Editor CSV only for the keywords, negatives and ads inside them |
+| New Search campaigns and new ad groups | One Editor file from `gads editor-csv` with `campaigns` and `ad_groups` (Search only, daily budget, Maximize clicks with a CPC limit, presence targeting, languages, EU political ads declaration, final URL suffix, all Paused), for the owner to import. Settings the tool does not carry: manual steps for the owner |
 | Any change kind not listed below | Exact manual steps for the owner and an owner decision. The agent does not apply it |
 
 Supported kinds in a plan, and only these: `campaign_status`, `campaign_budget_amount` (DAILY budgets only; anything else is refused), `ad_group_status`, `keyword_add` (PAUSED only), `keyword_status`, `keyword_cpc_bid`, `negative_keyword_add` (ad group or campaign), `shared_negative_add`, `ad_status`. Money is in account currency units, never micros. Plan format is in `scripts/gads/gads_mutate.py`.
@@ -59,7 +59,7 @@ Supported kinds in a plan, and only these: `campaign_status`, `campaign_budget_a
 3. Raises an owner decision in Handoff with those steps and the risk (see "How careful to be").
 4. Never says it applied, scheduled or "queued" such a change. After the owner reports it done, reads the state back with `gads query` and reports verified or not.
 
-**Editor CSV covers only keywords, negatives and responsive search ads.** It does not carry campaign or ad group settings, bidding, budgets or audiences. Everything in it is Paused. The Campaign and Ad Group names must be copied exactly from a `gads query` result: if a name is misspelled, Editor silently creates a NEW campaign or ad group instead of adding to the existing one. **New campaigns** are built by the owner from manual steps (settings list from `google-ads-preflight`) and created paused; the CSV is then imported into them.
+**Editor CSV covers keywords, negatives, responsive search ads and, for NEW Search campaigns, the campaign and ad group rows** (`campaigns`, `ad_groups` in the JSON; one combined `editor-import.csv`). It fixes Campaign type Search, Networks Google Search only, a daily budget, Maximize clicks with a Maximum CPC bid limit, targeting by presence, languages, the EU political ads declaration and the final URL suffix. It does not carry other bid strategies, audiences, schedules, assets or changes to existing campaigns. Everything in it is Paused; in combined mode every campaign and ad group a row names must be declared, so Editor never creates one with its defaults. The Campaign and Ad Group names must be copied exactly from a `gads query` result: if a name is misspelled, Editor silently creates a NEW campaign or ad group instead of adding to the existing one. **New campaigns** come in the same combined file, Paused; the owner imports it and the agent reads the result back with `gads query`.
 
 ### 2. Write the plan and preview
 

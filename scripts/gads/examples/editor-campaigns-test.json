@@ -1,0 +1,31 @@
+{
+  "campaigns": [
+    {"name": "TEST WP-08 Brand US", "daily_budget": 27.4, "max_cpc_limit": 20,
+     "locations": [2840], "languages": ["en"], "eu_political_ads": false,
+     "final_url_suffix": "utm_source=google&utm_medium=cpc&utm_campaign={campaignid}&utm_content={adgroupid}&utm_term={keyword}"},
+    {"name": "TEST WP-08 Brand UA-World", "daily_budget": 9.13, "max_cpc_limit": 12,
+     "locations": [2804, 2616, "Germany"], "languages": ["uk", "en"], "eu_political_ads": false,
+     "final_url_suffix": "utm_source=google&utm_medium=cpc&utm_campaign={campaignid}&utm_content={adgroupid}&utm_term={keyword}"}
+  ],
+  "ad_groups": [
+    {"campaign": "TEST WP-08 Brand US", "name": "Brand - Exact"},
+    {"campaign": "TEST WP-08 Brand UA-World", "name": "Бренд - точна", "max_cpc": 10}
+  ],
+  "keywords": [
+    {"campaign": "TEST WP-08 Brand US", "ad_group": "Brand - Exact", "text": "greespi", "match_type": "EXACT"},
+    {"campaign": "TEST WP-08 Brand US", "ad_group": "Brand - Exact", "text": "greespi shop", "match_type": "PHRASE"},
+    {"campaign": "TEST WP-08 Brand UA-World", "ad_group": "Бренд - точна", "text": "грін спі", "match_type": "EXACT"}
+  ],
+  "negatives": [
+    {"campaign": "TEST WP-08 Brand US", "text": "jobs", "match_type": "PHRASE"},
+    {"campaign": "TEST WP-08 Brand UA-World", "ad_group": "Бренд - точна", "text": "вакансії", "match_type": "EXACT"}
+  ],
+  "rsa_ads": [
+    {"campaign": "TEST WP-08 Brand US", "ad_group": "Brand - Exact", "final_url": "https://greespi.com/",
+     "path1": "shop", "headlines": ["Greespi Official Site", "Frozen Whole Food", "Shop Greespi Today"],
+     "descriptions": ["Functional food for your daily routine.", "Order online with worldwide delivery."]},
+    {"campaign": "TEST WP-08 Brand UA-World", "ad_group": "Бренд - точна", "final_url": "https://greespi.com/",
+     "headlines": ["Greespi — офіційний сайт", "Функціональна їжа", "Замовити Greespi"],
+     "descriptions": ["Функціональна їжа на кожен день.", "Доставка в країни зі списку на сайті."]}
+  ]
+}

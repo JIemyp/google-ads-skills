@@ -69,8 +69,8 @@ Every number in the plan needs evidence (a query with date range, or an owner st
 ### 5. Build route
 
 - A few changes (up to 25) of the kinds `gads mutate` supports, or small additions to an existing structure: `google-ads-write` (everything created PAUSED).
-- Bulk keywords, negatives, dozens of RSAs: Editor CSV from `gads editor-csv`, attached to the task for the owner to upload. The CSV does not carry campaign or ad group settings.
-- New campaigns and new ad group settings: manual build steps for the owner, taken from the plan table and required fields above, created paused. Names in the CSV must match the built ones exactly.
+- Bulk keywords, negatives, dozens of RSAs: Editor CSV from `gads editor-csv`, attached to the task for the owner to upload. With `campaigns` / `ad_groups` in the JSON it also carries new Search campaign and ad group settings in one `editor-import.csv` (see `google-ads-write`).
+- New Search campaigns and ad groups: the combined Editor file from `gads editor-csv` (settings from the plan table and required fields above, all Paused). Settings the tool does not carry: manual build steps for the owner. Names in the CSV must match exactly.
 
 ### 6. After creation, before enabling
 

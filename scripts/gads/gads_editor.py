@@ -1,12 +1,22 @@
 """JSON -> Google Ads Editor import CSV, with per-row validation.
 
-Input JSON (any of the three sections):
+Input JSON (any of the sections):
 {
+  "campaigns": [{"name","daily_budget","max_cpc_limit","locations":[2840|"United States",..],"languages":["en",..],
+                 "eu_political_ads":false,"final_url_suffix"?,"status"?:"Paused"}],     # new Search campaigns
+  "ad_groups": [{"campaign","name","max_cpc"?,"status"?:"Paused"}],
   "keywords":  [{"campaign","ad_group","text","match_type":"EXACT|PHRASE|BROAD","max_cpc"?,"final_url"?}],
   "negatives": [{"campaign","ad_group"?,"text","match_type"}],      # no ad_group = campaign-level negative
   "rsa_ads":   [{"campaign","ad_group","final_url","headlines":[..],"descriptions":[..],"path1"?,"path2"?}]
 }
-Everything is created Paused. One CSV per section is written (Editor imports each shape separately).
+Everything is created Paused. One CSV per section is written, as before. When "campaigns" or "ad_groups" is
+present, one more file, editor-import.csv, carries every row (campaign settings, locations, ad groups, keywords,
+negatives, ads) under one header, so a whole build is one Editor import. In that mode every campaign and ad group
+a row refers to must be declared in "campaigns" / "ad_groups" (otherwise Editor would create it with its defaults,
+which are not guaranteed to be Paused). New campaigns are always: Campaign type Search, Networks Google Search only,
+Budget daily, Bid strategy Maximize clicks with a Maximum CPC bid limit, targeting by presence ("people in" the
+locations), an explicit EU political ads declaration. Locations: integer = Google geo target id (2840 USA,
+2826 UK, 2804 Ukraine) written to "Location ID"; text = location name written to "Location".
 Campaign and Ad Group names must match the account EXACTLY (copy them from a gads query): Editor creates a NEW
 campaign / ad group for a name it does not know. Files are UTF-8 without BOM; that and the column names are
 not verified against a live Editor import (see HANDOFF.md).
@@ -19,6 +29,7 @@ Editor columns (documented in HANDOFF.md):
 import csv
 import io
 import math
+import re
 import unicodedata
 
 MAX_HEADLINES, MIN_HEADLINES, HEADLINE_LEN = 15, 3, 30
@@ -34,6 +45,24 @@ RSA_HEADERS = (["Campaign", "Ad Group", "Ad type", "Status", "Final URL", "Path 
                + [f"Description {i}" for i in range(1, MAX_DESCRIPTIONS + 1)])
 
 MATCH_LABEL = {"EXACT": "Exact", "PHRASE": "Phrase", "BROAD": "Broad"}
+
+# Campaign-settings values written for every new campaign. The column names follow Google's "CSV file columns"
+# article for Editor; the values of the last three are Editor UI labels and are confirmed by the test import
+# recorded in HANDOFF.md (change them here, in one place, if an Editor version renames them).
+CAMPAIGN_TYPE = "Search"
+NETWORKS = "Google Search"                      # Search only: no Search Partners, no Display
+BUDGET_TYPE = "Daily"
+BID_STRATEGY = "Maximize clicks"
+TARGETING_METHOD = "Location of presence"       # "people in or regularly in" the targeted locations
+EU_POLITICAL = {False: "Doesn't have EU political ads", True: "Has EU political ads"}
+CAMPAIGN_NAME_LEN = 255
+LANG_RE = re.compile(r"^[a-z]{2,3}(-[A-Za-z]{2,4})?$")
+
+CAMPAIGN_HEADERS = ["Campaign", "Campaign Type", "Networks", "Budget", "Budget type", "Bid Strategy Type",
+                    "Maximum CPC bid limit", "Languages", "Targeting method", "EU political ads",
+                    "Final URL suffix", "Campaign Status"]
+LOCATION_HEADERS = ["Campaign", "Location ID", "Location"]
+AD_GROUP_HEADERS = ["Campaign", "Ad Group", "Ad Group Status", "Max CPC"]
 
 
 def _s(v):
@@ -68,12 +97,131 @@ def _url(row, errs, required):
     return u
 
 
+def _positive(row, field, errs, required):
+    v = _s(row.get(field))
+    if not v:
+        if required:
+            errs.append(f"{field} is required")
+        return ""
+    try:
+        f = float(v)
+        if isinstance(row.get(field), bool) or not math.isfinite(f) or f <= 0:
+            raise ValueError
+    except ValueError:
+        errs.append(f"{field} must be a positive, finite number (nan and inf are refused), got {row.get(field)!r}")
+        return ""
+    return v
+
+
+def _campaigns(data, sections, err):
+    names = set()
+    for i, r in enumerate(data.get("campaigns", []), 1):
+        e = []
+        name = _s(r.get("name"))
+        if not name:
+            e.append("name is required")
+        elif len(name) > CAMPAIGN_NAME_LEN:
+            e.append(f"name longer than {CAMPAIGN_NAME_LEN} characters")
+        elif name.lower() in names:
+            e.append(f"duplicate campaign name {name!r}")
+        _status(r, e)
+        budget = _positive(r, "daily_budget", e, True)
+        limit = _positive(r, "max_cpc_limit", e, True)
+        locs = r.get("locations")
+        if not isinstance(locs, list) or not locs:
+            e.append("locations must be a non-empty list (geo target ids such as 2840, or location names)")
+            locs = []
+        loc_rows = []
+        for n, loc in enumerate(locs, 1):
+            if isinstance(loc, bool):
+                e.append(f"location {n} is not an id or a name")
+            elif isinstance(loc, int) or (isinstance(loc, str) and loc.strip().isdigit()):
+                loc_rows.append({"Location ID": str(int(loc)), "Location": ""})
+            elif isinstance(loc, str) and loc.strip():
+                loc_rows.append({"Location ID": "", "Location": loc.strip()})
+            else:
+                e.append(f"location {n} is not an id or a name")
+        if len({(x["Location ID"], x["Location"].lower()) for x in loc_rows}) != len(loc_rows):
+            e.append("duplicate locations")
+        langs = r.get("languages")
+        if not isinstance(langs, list) or not langs:
+            e.append("languages must be a non-empty list of language codes, e.g. [\"en\"]")
+            langs = []
+        langs = [_s(x) for x in langs]
+        bad = [x for x in langs if not LANG_RE.match(x)]
+        if bad:
+            e.append(f"languages must be Editor language codes such as en, uk, de (got {bad!r})")
+        eu = r.get("eu_political_ads")
+        if not isinstance(eu, bool):
+            e.append("eu_political_ads is required and must be true or false (the EU political ads declaration)")
+        suffix = _s(r.get("final_url_suffix"))
+        if suffix.startswith(("?", "&")):
+            e.append("final_url_suffix must not start with ? or & (Google adds the separator)")
+        elif any(ch.isspace() for ch in suffix):
+            e.append("final_url_suffix must not contain spaces")
+        if e:
+            err("campaigns", i, e)
+            continue
+        names.add(name.lower())
+        sections["campaigns"].append({"Campaign": name, "Campaign Type": CAMPAIGN_TYPE, "Networks": NETWORKS,
+                                      "Budget": budget, "Budget type": BUDGET_TYPE, "Bid Strategy Type": BID_STRATEGY,
+                                      "Maximum CPC bid limit": limit, "Languages": ";".join(langs),
+                                      "Targeting method": TARGETING_METHOD, "EU political ads": EU_POLITICAL[eu],
+                                      "Final URL suffix": suffix, "Campaign Status": "Paused"})
+        sections["locations"].extend(dict(x, Campaign=name) for x in loc_rows)
+
+    groups = set()
+    for i, r in enumerate(data.get("ad_groups", []), 1):
+        e = []
+        for f in ("campaign", "name"):
+            if not _s(r.get(f)):
+                e.append(f"{f} is required")
+        _status(r, e)
+        cpc = _positive(r, "max_cpc", e, False)
+        key = (_s(r.get("campaign")).lower(), _s(r.get("name")).lower())
+        if not e and key in groups:
+            e.append(f"duplicate ad group {r.get('name')!r} in campaign {r.get('campaign')!r}")
+        if e:
+            err("ad_groups", i, e)
+            continue
+        groups.add(key)
+        sections["ad_groups"].append({"Campaign": _s(r["campaign"]), "Ad Group": _s(r["name"]),
+                                      "Ad Group Status": "Paused", "Max CPC": cpc})
+
+
+def _check_references(data, err):
+    """Combined mode: every campaign / ad group a row names must be declared, so nothing is created by default."""
+    camps = {_s(c.get("name")).lower() for c in data.get("campaigns", []) if isinstance(c, dict)}
+    groups = {(_s(g.get("campaign")).lower(), _s(g.get("name")).lower())
+              for g in data.get("ad_groups", []) if isinstance(g, dict)}
+    for sec in ("ad_groups", "keywords", "negatives", "rsa_ads"):
+        for i, r in enumerate(data.get(sec, []), 1):
+            if not isinstance(r, dict):
+                continue
+            c, g = _s(r.get("campaign")).lower(), _s(r.get("ad_group")).lower()
+            if c and c not in camps:
+                err(sec, i, [f"campaign {r.get('campaign')!r} is not declared in campaigns"])
+            elif sec != "ad_groups" and g and (c, g) not in groups:
+                err(sec, i, [f"ad group {r.get('ad_group')!r} of campaign {r.get('campaign')!r} "
+                             "is not declared in ad_groups"])
+
+
 def convert(data):
     """Return ({section: [row dicts]}, [error strings]). Errors are 'section[i]: message'."""
     sections, errors = {"keywords": [], "negatives": [], "rsa_ads": []}, []
 
     def err(sec, i, msgs):
         errors.extend(f"{sec}[{i}]: {m}" for m in msgs)
+
+    combined = bool(data.get("campaigns") or data.get("ad_groups"))
+    if combined:
+        sections.update({"campaigns": [], "locations": [], "ad_groups": []})
+        for sec in ("campaigns", "ad_groups"):
+            if not isinstance(data.get(sec, []), list):
+                errors.append(f"{sec}: must be a list")
+        if not errors:
+            _campaigns(data, sections, err)
+            _check_references(data, err)
 
     for i, r in enumerate(data.get("keywords", []), 1):
         e = []
@@ -157,7 +305,13 @@ def convert(data):
     return sections, errors
 
 
-HEADERS = {"keywords": KEYWORD_HEADERS, "negatives": NEGATIVE_HEADERS, "rsa_ads": RSA_HEADERS}
+HEADERS = {"keywords": KEYWORD_HEADERS, "negatives": NEGATIVE_HEADERS, "rsa_ads": RSA_HEADERS,
+           "campaigns": CAMPAIGN_HEADERS, "locations": LOCATION_HEADERS, "ad_groups": AD_GROUP_HEADERS}
+# Order matters for one import: campaigns before their locations and ad groups, ad groups before their rows.
+COMBINED_ORDER = ["campaigns", "locations", "ad_groups", "keywords", "negatives", "rsa_ads"]
+COMBINED_HEADERS = []
+for _sec in COMBINED_ORDER:
+    COMBINED_HEADERS += [h for h in HEADERS[_sec] if h not in COMBINED_HEADERS]
 
 
 def to_csv(section, rows):
@@ -166,3 +320,21 @@ def to_csv(section, rows):
     w.writeheader()
     w.writerows(rows)
     return buf.getvalue()
+
+
+def combined_csv(sections):
+    """One Editor import file with every row of every section, under the union header."""
+    buf = io.StringIO()
+    w = csv.DictWriter(buf, fieldnames=COMBINED_HEADERS, lineterminator="\n", restval="")
+    w.writeheader()
+    for sec in COMBINED_ORDER:
+        w.writerows(sections.get(sec, []))
+    return buf.getvalue()
+
+
+def paused_report(sections):
+    """Counts per entity kind and how many carry Paused; negatives have no status (pausing them has no effect)."""
+    status_col = {"campaigns": "Campaign Status", "ad_groups": "Ad Group Status", "keywords": "Status",
+                  "rsa_ads": "Status"}
+    return {sec: (len(sections.get(sec, [])), sum(1 for r in sections.get(sec, []) if r.get(col) == "Paused"))
+            for sec, col in status_col.items() if sec in sections}

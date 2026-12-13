@@ -310,7 +310,7 @@ def cmd_editor_csv(args):
         C.log(f"INPUT ERROR: {args.input} is not valid JSON: {exc}")
         return C.EXIT_CONFIG
     if not isinstance(data, dict):
-        C.log("INPUT ERROR: the JSON must be an object with keywords / negatives / rsa_ads")
+        C.log("INPUT ERROR: the JSON must be an object with campaigns / ad_groups / keywords / negatives / rsa_ads")
         return C.EXIT_CONFIG
     sections, errors = E.convert(data)
     if errors:
@@ -323,13 +323,20 @@ def cmd_editor_csv(args):
     for sec, rows in sections.items():
         if rows:
             path = os.path.join(args.out_dir, f"{sec}.csv")
-            with open(path, "w", encoding="utf-8", newline="") as fh:
+            with open(path, "w", encoding=args.encoding, newline="") as fh:
                 fh.write(E.to_csv(sec, rows))
             print(f"wrote {path} ({len(rows)} rows)")
             wrote += 1
     if not wrote:
         C.log("input had no rows")
         return 1
+    if "campaigns" in sections:  # campaign settings present: one file for the whole build
+        path = os.path.join(args.out_dir, "editor-import.csv")
+        with open(path, "w", encoding=args.encoding, newline="") as fh:
+            fh.write(E.combined_csv(sections))
+        print(f"wrote {path} ({sum(len(r) for r in sections.values())} rows; import this one file in Editor)")
+        for sec, (total, paused) in E.paused_report(sections).items():
+            print(f"  {sec}: {total} rows, {paused} Paused")
     return 0
 
 
@@ -382,9 +389,12 @@ def build_parser():
     m.add_argument("--execute", action="store_true")
     m.add_argument("--approved-hash")
 
-    e = sub.add_parser("editor-csv", help="JSON (keywords, negatives, rsa_ads) -> Google Ads Editor CSV files")
+    e = sub.add_parser("editor-csv", help="JSON (campaigns, ad_groups, keywords, negatives, rsa_ads) -> Google Ads "
+                                          "Editor CSV files; with campaigns also one combined editor-import.csv")
     e.add_argument("input")
     e.add_argument("--out-dir", default="editor-csv")
+    e.add_argument("--encoding", choices=["utf-8", "utf-8-sig", "utf-16"], default="utf-8",
+                   help="file encoding (default utf-8 without BOM; utf-16 is what Editor itself exports)")
     return ap
 
 

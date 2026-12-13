@@ -1,7 +1,9 @@
 import json
+import os
 
 import pytest
 
+import gads
 import gads_common as C
 import gads_editor as E
 import gads_mutate as M
@@ -380,3 +382,94 @@ def test_company_login_customer_id_is_ignored():
     # it must not switch the direct service-account route to manager access.
     cfg, *_ = C.build_config({**FAKE_ENV, "GOOGLE_ADS_LOGIN_CUSTOMER_ID": "999-888-7777"})
     assert "login_customer_id" not in cfg
+
+
+# ------------------------------------------------------------------ editor-csv: campaign settings (GR-26M-178)
+EXAMPLE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "examples",
+                       "editor-campaigns-test.json")
+
+
+def camp(**kw):
+    base = {"name": "C", "daily_budget": 100, "max_cpc_limit": 20, "locations": [2840], "languages": ["en"],
+            "eu_political_ads": False, "final_url_suffix": "utm_source=google&utm_medium=cpc"}
+    base.update(kw)
+    return base
+
+
+def test_campaign_settings_rows_fixed_values_and_paused():
+    sections, errors = E.convert({"campaigns": [camp(locations=[2840, "United Kingdom"], languages=["en", "uk"])],
+                                  "ad_groups": [{"campaign": "C", "name": "G"}]})
+    assert errors == []
+    c = sections["campaigns"][0]
+    assert (c["Campaign Type"], c["Networks"], c["Budget type"], c["Bid Strategy Type"]) == \
+        ("Search", "Google Search", "Daily", "Maximize clicks")
+    assert c["Maximum CPC bid limit"] == "20" and c["Budget"] == "100" and c["Languages"] == "en;uk"
+    assert c["Targeting method"] == "Location of presence" and c["EU political ads"] == "Doesn't have EU political ads"
+    assert c["Campaign Status"] == "Paused" and c["Final URL suffix"].startswith("utm_source=google")
+    assert sections["locations"] == [{"Campaign": "C", "Location ID": "2840", "Location": ""},
+                                     {"Campaign": "C", "Location ID": "", "Location": "United Kingdom"}]
+    assert sections["ad_groups"][0]["Ad Group Status"] == "Paused"
+
+
+def test_campaign_validation_lists_each_problem():
+    bad = camp(name="", daily_budget=0, max_cpc_limit="nan", locations=[], languages=["English"],
+               eu_political_ads=None, final_url_suffix="?utm_source=x", status="Enabled")
+    _, errors = E.convert({"campaigns": [bad, camp(max_cpc_limit=12, daily_budget=9.13)]})
+    joined = "\n".join(errors)
+    for part in ("name is required", "daily_budget must be", "max_cpc_limit must be", "locations must be",
+                 "languages must be", "eu_political_ads is required", "final_url_suffix must not start",
+                 "status must be Paused"):
+        assert "campaigns[1]: " + part in joined, part
+    assert not any(e.startswith("campaigns[2]") for e in errors)  # a CPC limit above a small daily budget is allowed
+
+
+def test_combined_mode_requires_declared_campaigns_and_ad_groups():
+    data = {"campaigns": [camp()], "ad_groups": [{"campaign": "C", "name": "G"}, {"campaign": "X", "name": "G"}],
+            "keywords": [{"campaign": "C", "ad_group": "Missing", "text": "a", "match_type": "EXACT"}],
+            "negatives": [{"campaign": "C", "text": "free", "match_type": "EXACT"}],
+            "rsa_ads": [rsa(campaign="Other")]}
+    _, errors = E.convert(data)
+    joined = "\n".join(errors)
+    assert "ad_groups[2]: campaign 'X' is not declared" in joined
+    assert "keywords[1]: ad group 'Missing'" in joined
+    assert "rsa_ads[1]: campaign 'Other' is not declared" in joined
+    assert not any(e.startswith("negatives") for e in errors)  # campaign-level negative of a declared campaign
+
+
+def test_ad_group_enabled_and_duplicates_refused():
+    _, errors = E.convert({"campaigns": [camp(), camp()],
+                           "ad_groups": [{"campaign": "C", "name": "G", "status": "Enabled"},
+                                         {"campaign": "C", "name": "H"}, {"campaign": "c", "name": "h"}]})
+    joined = "\n".join(errors)
+    assert "campaigns[2]: duplicate campaign name" in joined
+    assert "ad_groups[1]: status must be Paused" in joined and "ad_groups[3]: duplicate ad group" in joined
+
+
+def test_without_campaigns_output_is_unchanged():
+    data = {"keywords": [{"campaign": "C", "ad_group": "G", "text": "oat bars", "match_type": "EXACT"}]}
+    sections, errors = E.convert(data)
+    assert errors == [] and set(sections) == {"keywords", "negatives", "rsa_ads"}  # no combined-mode sections
+
+
+def test_example_file_builds_one_paused_import(tmp_path, capsys):
+    assert gads.main(["editor-csv", EXAMPLE, "--out-dir", str(tmp_path)]) == 0
+    out = capsys.readouterr().out
+    assert "editor-import.csv" in out
+    for name in ("campaigns", "locations", "ad_groups", "keywords", "negatives", "rsa_ads"):
+        assert (tmp_path / f"{name}.csv").exists()
+    import csv as _csv
+    with open(tmp_path / "editor-import.csv", encoding="utf-8") as fh:
+        rows = list(_csv.DictReader(fh))
+    assert rows[0]["Campaign Status"] == "Paused" and rows[0]["Campaign Type"] == "Search"
+    statuses = [r.get("Campaign Status") or r.get("Ad Group Status") or r.get("Status") for r in rows
+                if r["Campaign Status"] or r["Ad Group Status"] or r["Status"]]
+    assert statuses and set(statuses) == {"Paused"}
+    assert len(rows) == 2 + 4 + 2 + 3 + 2 + 2  # campaigns, locations, ad groups, keywords, negatives, ads
+    assert any("Бренд" in r["Ad Group"] for r in rows)  # non-ASCII survives
+    raw = (tmp_path / "editor-import.csv").read_bytes()
+    assert not raw.startswith(b"\xef\xbb\xbf")  # default stays UTF-8 without BOM
+
+
+def test_utf16_encoding_option(tmp_path):
+    assert gads.main(["editor-csv", EXAMPLE, "--out-dir", str(tmp_path), "--encoding", "utf-16"]) == 0
+    assert (tmp_path / "editor-import.csv").read_bytes()[:2] in (b"\xff\xfe", b"\xfe\xff")
