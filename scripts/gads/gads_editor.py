@@ -47,8 +47,9 @@ RSA_HEADERS = (["Campaign", "Ad Group", "Ad type", "Status", "Final URL", "Path 
 MATCH_LABEL = {"EXACT": "Exact", "PHRASE": "Phrase", "BROAD": "Broad"}
 
 # Campaign-settings values written for every new campaign. The column names follow Google's "CSV file columns"
-# article for Editor; the values of the last three are Editor UI labels and are confirmed by the test import
-# recorded in HANDOFF.md (change them here, in one place, if an Editor version renames them).
+# article for Editor. TARGETING_METHOD and EU_POLITICAL values are Editor UI labels that the article does not list:
+# CONFIRMED AT THE RELEASE IMPORT (owner decision 13.12). If Editor rejects them there, fix them here, in one place,
+# before the import.
 CAMPAIGN_TYPE = "Search"
 NETWORKS = "Google Search"                      # Search only: no Search Partners, no Display
 BUDGET_TYPE = "Daily"
