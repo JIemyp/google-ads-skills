@@ -29,7 +29,7 @@ OAUTH_ENV = {
     "refresh_token": "GREESPI_ADS_REFRESH_TOKEN",
 }
 CUSTOMER_ID_ENV = "GOOGLE_ADS_CUSTOMER_ID"          # the account, 10 digits, dashes allowed
-LOGIN_CUSTOMER_ID_ENV = "GOOGLE_ADS_LOGIN_CUSTOMER_ID"  # optional; absent = direct access
+LOGIN_CUSTOMER_ID_ENV = "GREESPI_ADS_LOGIN_CUSTOMER_ID"  # optional, department-owned; absent = direct access. The company-wide GOOGLE_ADS_LOGIN_CUSTOMER_ID is ignored: it leaks into every run and breaks the direct service-account route (USER_PERMISSION_DENIED, test GR-26M-159).
 ROUTE_SA, ROUTE_OAUTH = "service_account", "oauth"
 # ---------------------------------------------------------------------------
 

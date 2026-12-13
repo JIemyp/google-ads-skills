@@ -18,7 +18,7 @@ def test_config_resolves_and_normalizes_customer_id():
 
 
 def test_config_optional_login_customer_id():
-    cfg, *_ = C.build_config({**FAKE_ENV, "GOOGLE_ADS_LOGIN_CUSTOMER_ID": "999-888-7777"})
+    cfg, *_ = C.build_config({**FAKE_ENV, "GREESPI_ADS_LOGIN_CUSTOMER_ID": "999-888-7777"})
     assert cfg["login_customer_id"] == "9998887777"
 
 
@@ -86,7 +86,7 @@ def test_backoff_does_not_retry_other_errors():
 @pytest.mark.parametrize("text,needle", [
     ("invalid_grant: Token has been expired or revoked", "Production"),
     ("DEVELOPER_TOKEN_NOT_APPROVED", "access level"),
-    ("USER_PERMISSION_DENIED", "GOOGLE_ADS_LOGIN_CUSTOMER_ID"),
+    ("USER_PERMISSION_DENIED", "GREESPI_ADS_LOGIN_CUSTOMER_ID"),
 ])
 def test_explain_error_maps_common_causes(text, needle):
     assert needle in C.explain_error(Exception(text))
@@ -373,3 +373,10 @@ def test_action_not_permitted_is_explained():
     import gads_common as C
     msg = C.explain_error(Exception("authorization_error: ACTION_NOT_PERMITTED"))
     assert msg.startswith("ACTION_NOT_PERMITTED") and "Standard" in msg
+
+
+def test_company_login_customer_id_is_ignored():
+    # GR-26M-159: the company-wide GOOGLE_ADS_LOGIN_CUSTOMER_ID is present in every run;
+    # it must not switch the direct service-account route to manager access.
+    cfg, *_ = C.build_config({**FAKE_ENV, "GOOGLE_ADS_LOGIN_CUSTOMER_ID": "999-888-7777"})
+    assert "login_customer_id" not in cfg
