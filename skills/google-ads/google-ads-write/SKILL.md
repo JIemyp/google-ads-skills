@@ -1,10 +1,11 @@
 ---
 name: google-ads-write
 description: >-
-  Use before making any change to a live Google Ads account: pausing or enabling campaigns,
-  changing budgets, bids or targets, adding keywords or negatives, creating ads or campaigns, or
-  applying recommendations. Sets the preview, owner approval, execute, read-back and undo steps,
-  and what to do with changes the gads tool cannot apply.
+  Use before making any change to a live Google Ads account: creating Search campaigns, ad groups,
+  responsive search ads, keywords or negatives; changing budgets, bids, bidding strategy or targets,
+  conversion goals, audiences or names; pausing; or enabling on the owner's command. Sets the
+  preview, owner approval, execute, read-back and undo steps, and what to do with changes the gads
+  tool cannot apply.
   Always load this before running any command that writes to Google Ads.
 ---
 
@@ -12,13 +13,14 @@ description: >-
 
 ## Description
 
-This skill controls how an agent changes a live Google Ads account in Handoff. Every change is previewed exactly, approved by the human owner in Handoff, executed only with the approved hash, read back, and recorded with its undo. Anything new is created paused. Large or structural work goes to the owner as a Google Ads Editor file, and changes the tool cannot apply go to the owner as exact manual steps with an owner decision. The agent never claims it applied something the tool does not support.
+This skill controls how an agent changes a live Google Ads account in Handoff. Every change is previewed exactly, approved by the human owner in Handoff, executed only with the approved hash, read back, and recorded with its undo. The department does the work itself through `gads mutate`: new Search campaigns with all their settings, ad groups, responsive search ads, keywords and negatives, bidding strategies and targets, conversion goals, audiences and renames. Anything new is created paused. Turning anything on is a separate enable plan, executed only on the owner's explicit command. Changes the tool cannot apply (listed in section 1) go to the owner as exact manual steps with an owner decision. The agent never claims it applied something the tool does not support.
 
 ## Use When
 
-- User asks to pause or enable a campaign, ad group, keyword or ad, or to change a daily budget or a keyword bid (`gads mutate`)
-- User asks to add keywords, negative keywords or ads (`gads mutate`, or Editor CSV in bulk)
-- User asks for something `gads mutate` cannot do: rename, bid strategy or target CPA/ROAS, audiences, Performance Max asset groups or exclusions, URL expansion, creating a campaign, conversion goals, or applying a Google recommendation (manual steps for the owner, see section 1)
+- User asks to create a Search campaign, ad groups, responsive search ads, keywords or negatives (`gads mutate`)
+- User asks to pause something, change a daily budget, a keyword bid, the bidding strategy or its target (Maximize clicks with a CPC cap, Maximize conversions, target CPA, target ROAS), which conversion actions are primary, the account or campaign conversion goals, audiences (observation or targeting) or a name (`gads mutate`)
+- The owner commands to enable (switch on) a campaign, ad group, ad, keyword or audience (`gads mutate` enable plan, section 4a)
+- User asks for something `gads mutate` cannot do (the list in section 1): manual steps for the owner
 - Another skill has ended in a recommendation and the user says "do it"
 
 ## Implementation
@@ -45,33 +47,60 @@ Do not write when any of these is missing or unclear: the account identity (the 
 
 | Work | Route |
 |---|---|
-| Up to 25 changes of the supported kinds | `gads mutate` (below) |
-| Bulk keywords, negatives or responsive search ads (dozens, or anything over 25) | Google Ads Editor CSV from `gads editor-csv`, attached to the task for the owner to upload. Not the API |
-| New Search campaigns and new ad groups | One Editor file from `gads editor-csv` with `campaigns` and `ad_groups` (Search only, daily budget, Maximize clicks with a CPC limit, presence targeting, languages, EU political ads declaration, final URL suffix, all Paused), for the owner to import. Settings the tool does not carry: manual steps for the owner |
-| Any change kind not listed below | Exact manual steps for the owner and an owner decision. The agent does not apply it |
+| Up to 25 changes or additions of the supported kinds | `gads mutate`, plan kind `changes` (the default) |
+| A new Search campaign with its settings, ad groups, keywords, negatives, RSAs and audiences | `gads mutate`, plan kind `campaign_build`: one campaign tree, up to 200 operations, one atomic request, all PAUSED |
+| Enabling anything (campaign, ad group, ad, keyword, audience) | `gads mutate`, plan kind `enable`, only on the owner's explicit command (section 4a) |
+| More than one campaign, or more than 200 operations for one campaign | Several plans, each previewed and approved on its own (for example: the campaign with its first ad groups, then more ad groups through `changes` plans with `ad_group_create`) |
+| Optional bulk path: hundreds of keywords, negatives or RSAs | Google Ads Editor CSV from `gads editor-csv`, attached to the task for the owner to upload. Use it only when the owner prefers Editor; it is not required for anything `gads mutate` supports |
+| A change kind not listed below | Exact manual steps for the owner and an owner decision. The agent does not apply it |
 
-Supported kinds in a plan, and only these: `campaign_status`, `campaign_budget_amount` (DAILY budgets only; anything else is refused), `ad_group_status`, `keyword_add` (PAUSED only), `keyword_status`, `keyword_cpc_bid`, `negative_keyword_add` (ad group or campaign), `shared_negative_add`, `ad_status`. Money is in account currency units, never micros. Plan format is in `scripts/gads/gads_mutate.py`.
+**Plan kinds.** `"plan_kind"` at the top of `plan.json`:
 
-**Changes `gads mutate` does not support:** bid strategy or targets (target CPA, ROAS, switching strategy), audiences and Customer Match, Performance Max asset groups, asset or audience-signal changes, URL expansion and exclusions, campaign creation settings (type, location, language, networks, dates, EU political-ad declaration), conversion goals and which actions are primary, applying or dismissing Google recommendations, renames, removals. For these the agent:
+- `changes` (or absent): at most 25 operations; nothing may become ENABLED.
+- `campaign_build`: the first operation is the one `campaign_create`; every other operation creates something under its `campaign_ref` or under an `ad_group_ref` created in the same plan. No changes to existing entities in the same plan. At most 200 operations; the preview says how many API operations go in the one request. Google creates the whole tree or nothing.
+- `enable`: only status ENABLED operations (`campaign_status`, `ad_group_status`, `keyword_status`, `ad_status`, `audience_status`), never mixed with anything else. The preview states the maximum monthly spend (daily budget x 30.4 per campaign). A campaign without a readable DAILY budget is refused.
+
+**Supported kinds** (fields in `scripts/gads/gads_mutate.py`; money in account currency units, never micros; `target_roas` is a ratio, 3.5 = 350%):
+
+| Kind | What it does |
+|---|---|
+| `campaign_create` | New Search campaign (build plans only): own daily budget (never shared), `bidding_strategy` `MAXIMIZE_CLICKS` (optional `cpc_cap`), `MAXIMIZE_CONVERSIONS`, `TARGET_CPA` (`target_cpa`), `MAXIMIZE_CONVERSION_VALUE`, `TARGET_ROAS` (`target_roas`) or `MANUAL_CPC`; `search_partners` and `display_network` true/false (required, no default); `locations` and optional `excluded_locations` (geo target ids); `location_targeting` `PRESENCE` (default) or `PRESENCE_OR_INTEREST`; `languages` (language constant ids, for example 1000 English); `eu_political_ads` true/false (required); optional `final_url_suffix`, `start_date`, `end_date` (YYYY-MM-DD), `audience_mode` |
+| `ad_group_create` | Search ad group in an existing campaign (`campaign_id`) or the new one (`campaign_ref`); optional default `cpc_bid`, `audience_mode` |
+| `rsa_create` | Responsive search ad: `final_url`, 3 to 15 `headlines` (30 characters), 2 to 4 `descriptions` (90), optional pins (`{"text": "...", "pin": "HEADLINE_1"}`), `path1`, `path2` (15) |
+| `keyword_add`, `negative_keyword_add`, `shared_negative_add` | Keywords (PAUSED) and negatives at ad group, campaign or shared-list level; under a new parent by `ad_group_ref` / `campaign_ref` |
+| `audience_add` | Audience segment on a campaign or ad group: `audience_type` `user_list`, `user_interest` or `custom_audience`, `audience_id`. Ad group audiences are created PAUSED |
+| `audience_mode` | Audience setting of a campaign or ad group: `OBSERVATION` (bid only, reach unchanged) or `TARGETING` (only these audiences see the ads). Other targeting dimensions are kept |
+| `campaign_bidding` | Change the bidding strategy or its target on an existing campaign. Portfolio strategies are refused |
+| `campaign_budget_amount` | Daily budget of one campaign. Shared and non-daily budgets are refused |
+| `keyword_cpc_bid` | Keyword max CPC |
+| `campaign_status`, `ad_group_status`, `keyword_status`, `ad_status`, `audience_status` | PAUSED in any plan; ENABLED only in an `enable` plan |
+| `rename` | Campaign or ad group name (refused when the name is already used) |
+| `conversion_action_primary` | A conversion action becomes primary (`true`) or secondary (`false`) |
+| `account_goal_biddable`, `campaign_goal_biddable` | A goal (category + origin, for example PURCHASE + WEBSITE) is bid on or report-only, for the account default or one campaign |
+| `campaign_goal_level` | A campaign uses the account default goals (`CUSTOMER`) or its own (`CAMPAIGN`) |
+
+Example of a campaign-build plan: `scripts/gads/examples/campaign-build-sample.json`. Look up ids with `gads query` first: geo target ids (`SELECT geo_target_constant.id, geo_target_constant.name FROM geo_target_constant WHERE geo_target_constant.name = 'Germany'`), language ids (`... FROM language_constant WHERE language_constant.code = 'de'`), user lists, user interests, conversion actions. Goals of a campaign created in the same build are changed in a following `changes` plan, after the campaign exists.
+
+**Changes `gads mutate` does not support:** removals (pause instead), shared budgets and portfolio bid strategies, changing locations, languages, networks, dates or the EU declaration of an EXISTING campaign, ad schedules and bid adjustments, Performance Max (asset groups, audience signals, assets), assets and extensions, Customer Match uploads, URL expansion and exclusions, creating conversion actions, applying or dismissing Google recommendations, campaign types other than Search. For these the agent:
 
 1. Reads the current state with `gads query` and records it.
 2. Writes the exact manual steps for the owner: the screen or setting, the current value, the new value, the entity names and IDs, and how to undo.
 3. Raises an owner decision in Handoff with those steps and the risk (see "How careful to be").
 4. Never says it applied, scheduled or "queued" such a change. After the owner reports it done, reads the state back with `gads query` and reports verified or not.
 
-**Editor CSV covers keywords, negatives, responsive search ads and, for NEW Search campaigns, the campaign and ad group rows** (`campaigns`, `ad_groups` in the JSON; one combined `editor-import.csv`). It fixes Campaign type Search, Networks Google Search only, a daily budget, Maximize clicks with a Maximum CPC bid limit, targeting by presence, languages, the EU political ads declaration and the final URL suffix. It does not carry other bid strategies, audiences, schedules, assets or changes to existing campaigns. Everything in it is Paused; in combined mode every campaign and ad group a row names must be declared, so Editor never creates one with its defaults. The Campaign and Ad Group names must be copied exactly from a `gads query` result: if a name is misspelled, Editor silently creates a NEW campaign or ad group instead of adding to the existing one. **New campaigns** come in the same combined file, Paused; the owner imports it and the agent reads the result back with `gads query`.
+**Editor CSV (optional).** `gads editor-csv` still writes Google Ads Editor files for keywords, negatives, RSAs and new Search campaigns with ad groups (combined `editor-import.csv`, all Paused). It is a bulk path for the owner's own import, not required for anything `gads mutate` supports. Campaign and Ad Group names in it must be copied exactly from a `gads query` result: a misspelled name makes Editor create a NEW campaign or ad group.
 
 ### 2. Write the plan and preview
 
-Write `plan.json` (`{"description": "...", "operations": [...]}`, at most 25 operations, one approval batch). Run it without flags: this is PREVIEW and changes nothing. It reads the current values live, shows BEFORE, AFTER and UNDO for every operation, adds the estimated monthly spend effect for budget changes (daily difference x 30.4), runs Google's `validate_only`, and writes `plan.preview.json` with the `planHash` (SHA-256 of the plan and the values it read). Enabling a campaign, ad group, ad or keyword also shows the campaign's daily budget and the maximum monthly spend (daily x 30.4) it unlocks; quote that figure to the owner. Only DAILY budgets are supported: a non-daily budget is refused. The preview also states when the change takes effect, and notification or data effects (for example ads going into policy review, or learning restarting), so put those in the owner decision. Execution records the request id and the resource names it changed; keep them in the task.
+Write `plan.json` (`{"description": "...", "plan_kind": "...", "operations": [...]}`, one approval batch: at most 25 operations, or 200 for one campaign build). Run it without flags: this is PREVIEW and changes nothing. It reads the current values live, shows BEFORE, AFTER and UNDO for every operation, adds the estimated monthly spend effect for budget changes (daily difference x 30.4), runs Google's `validate_only` on the exact request (a campaign build is validated as the one atomic request, with temporary ids), and writes `plan.preview.json` with the `planHash` (SHA-256 of the plan, its plan kind and the values it read). A build preview also states the size of the tree, the API operation count and what the campaign could spend a month once enabled (daily x 30.4). Bidding and goal changes print a note on learning and on what Smart Bidding optimises for; put it in the owner decision. Enabling a campaign, ad group, ad or keyword also shows the campaign's daily budget and the maximum monthly spend (daily x 30.4) it unlocks; quote that figure to the owner. Only DAILY budgets are supported: a non-daily budget is refused. The preview also states when the change takes effect, and notification or data effects (for example ads going into policy review, or learning restarting), so put those in the owner decision. Execution records the request id and the resource names it changed; keep them in the task.
 
 Shared budgets are refused, because changing one moves every campaign that uses it. Removal is not supported: offer pause instead.
 
 ### 3. Owner approval in Handoff
 
-Raise an owner decision in Handoff with the full preview table as its summary: account, every entity with its ID, before and after, the money effect, the undo, and the `planHash`. List every item. Never write "and N others". State the largest monthly cost the change could cause.
+Every write to the ads account is a live write. Save the preview (`plan.json`, `plan.preview.json`, the printed table) as a document on the task, then raise `POST /api/issues/:id/block` with `questionKind: "owner_decision"`, `liveWrite: true`, options `allow` / `return`, and pass up with `whyNotDecided: "owner_authority"` (see the `handoff` skill, "Production write"). The summary is the full preview: account, every entity with its ID, before and after, the money effect, the undo, and the `planHash`. List every item. Never write "and N others". State the largest monthly cost the change could cause.
 
-Execute only after the human decision is recorded, and quote that decision in the task. A yes to an earlier change does not carry over. If the owner changes any part, run a new preview and ask again. A reply that widens scope invalidates the preview.
+Execute only after the owner's Allow for this exact `planHash` is recorded, and quote that decision in the task. Only the owner answers a live write: a manager's answer, a Plan approval, credentials or a holder's answer do not grant it. A yes to an earlier change does not carry over. On Return, or if the owner changes any part, run a new preview and ask again. A reply that widens scope invalidates the preview.
 
 ### 4. Execute
 
@@ -79,7 +108,11 @@ Execute only after the human decision is recorded, and quote that decision in th
 ... gads mutate plan.json --execute --approved-hash <planHash from the approved preview>
 ```
 
-The command re-reads the live values and refuses if the hash differs (the account drifted or the plan was edited). It refuses any create that is not PAUSED, refuses more than 25 operations, sends one batch with partial failure off, then reads every changed entity back and prints the after-state and writes `plan.undo.json`. It does not retry, because creates are not idempotent.
+The command re-reads the live values and refuses if the hash differs (the account drifted or the plan was edited). It refuses any create that is not PAUSED, any ENABLED outside an enable plan, and plans over their size limit; it sends one batch with partial failure off, then reads every changed or created entity back (new ones by the resource name Google returned), prints the after-state and writes `plan.undo.json`. It does not retry, because creates are not idempotent. The undo file lists re-enabling separately (`enable_operations`): it is an enable plan and needs the owner's command like any other.
+
+### 4a. Enabling: only on the owner's explicit command
+
+Turning anything on starts spending, so it is never part of a build or of other changes. Prepare a plan with `"plan_kind": "enable"` only when the owner has commanded to enable those entities (his words in the task, for example "запусти кампанію X"). A general "go ahead", an approval of the build or another plan's Allow is not that command. Preview it; the preview states the maximum monthly spend (daily budget x 30.4 for each campaign it can start). Raise the owner decision as in section 3 with that figure in the summary, and execute only after his Allow for this `planHash`.
 
 On a refusal or a read-back mismatch: stop all remaining batches, report what differs, and ask the owner. Do not "fix and retry" without a new preview and approval. Larger requests are split into separate plans, each approved on its own.
 
@@ -104,7 +137,7 @@ Attach `plan.json`, `plan.preview.json`, `plan.undo.json` and the printed after-
 
 ## Best Practices
 
-- Create campaigns, ad groups, ads and keywords paused, and tell the owner they are paused. Enabling is a separate, approved plan.
+- Create campaigns, ad groups, ads, keywords and audiences paused, and tell the owner they are paused. Enabling is a separate enable plan, on the owner's command only.
 - Change one main thing at a time, so the effect can be measured.
 - Check the micros mistake: plans use currency units (`60` means 60.00), results from GAQL are micros.
 - On the same day, a campaign can spend up to twice its average daily budget. Say so if it matters.
@@ -113,7 +146,7 @@ Attach `plan.json`, `plan.preview.json`, `plan.undo.json` and the printed after-
 
 ## Limitations
 
-This skill is a set of instructions. The CLI enforces the hash, PAUSED-only creates and the 25-operation limit, but only the recorded owner decision authorizes a write.
+This skill is a set of instructions. The CLI enforces the hash, PAUSED-only creates, ENABLED only in enable plans, and the size limits (25 operations; 200 for one campaign build), but only the recorded owner decision authorizes a write.
 
 ## Platform Compatibility
 
@@ -131,4 +164,4 @@ This skill is a set of instructions. The CLI enforces the hash, PAUSED-only crea
 
 ## Keywords
 
-google ads changes, mutate, preview, planHash, approved hash, pause campaign, change budget, editor csv, undo, validate only
+google ads changes, mutate, preview, planHash, approved hash, create campaign, campaign build, ad group, responsive search ad, bidding strategy, target cpa, target roas, conversion goals, audiences, rename, enable plan, pause campaign, change budget, editor csv, undo, validate only

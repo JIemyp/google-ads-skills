@@ -68,13 +68,13 @@ Every number in the plan needs evidence (a query with date range, or an owner st
 
 ### 5. Build route
 
-- A few changes (up to 25) of the kinds `gads mutate` supports, or small additions to an existing structure: `google-ads-write` (everything created PAUSED).
-- Bulk keywords, negatives, dozens of RSAs: Editor CSV from `gads editor-csv`, attached to the task for the owner to upload. With `campaigns` / `ad_groups` in the JSON it also carries new Search campaign and ad group settings in one `editor-import.csv` (see `google-ads-write`).
-- New Search campaigns and ad groups: the combined Editor file from `gads editor-csv` (settings from the plan table and required fields above, all Paused). Settings the tool does not carry: manual build steps for the owner. Names in the CSV must match exactly.
+- A few changes (up to 25) of the kinds `gads mutate` supports, or small additions to an existing structure (new ad groups, RSAs, keywords, negatives, audiences): `google-ads-write`, plan kind `changes` (everything created PAUSED).
+- A new Search campaign: `google-ads-write`, plan kind `campaign_build`. One plan holds the campaign with its settings from the plan table and required fields above (budget, bidding strategy and target, networks, locations with presence targeting, languages, EU political ads declaration, final URL suffix, dates), its ad groups, keywords, negatives, RSAs and audiences: up to 200 operations, created as one atomic request, all PAUSED. A bigger build is split into several approved plans.
+- Optional: Editor CSV from `gads editor-csv` for a bulk upload the owner prefers to do himself. Not required for anything `gads mutate` supports; names in the CSV must match exactly.
 
 ### 6. After creation, before enabling
 
-Read the built structure back with `gads query` and check: status is PAUSED as intended, budget equals the plan, location and language targeting match, ads are "Eligible" or "Under review" (not "Disapproved", not limited by policy), the conversion goal is attached, an end date is set if the offer is time-limited. Enabling is a separate approved change through `google-ads-write`.
+Read the built structure back with `gads query` and check: status is PAUSED as intended, budget equals the plan, location and language targeting match, ads are "Eligible" or "Under review" (not "Disapproved", not limited by policy), the conversion goal is attached, an end date is set if the offer is time-limited. Enabling is a separate enable plan through `google-ads-write`, prepared and executed only on the owner's explicit command.
 
 ### 7. Health checks on an existing account
 

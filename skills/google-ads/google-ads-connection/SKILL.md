@@ -54,7 +54,7 @@ handoff-with GREESPI_ADS_SERVICE_ACCOUNT_JSON,GREESPI_ADS_DEVELOPER_TOKEN,GOOGLE
 | `query` | Run GAQL (string or `--file`), paginated, `--format csv\|json\|table`, `--out`, `--limit-rows` guard |
 | `keyword-ideas` | Keyword Planner ideas from seeds and/or a URL, with geo, language and network |
 | `keyword-metrics` | Historical metrics for given keywords |
-| `mutate` | Preview or execute a plan of up to 25 changes. Only through `google-ads-write` |
+| `mutate` | Preview or execute a plan: up to 25 changes, one new campaign tree (up to 200 operations), or an enable plan on the owner's command. Only through `google-ads-write` |
 | `editor-csv` | Turn JSON (new Search campaigns with settings, ad groups, keywords, negatives, RSA ads) into Google Ads Editor import CSVs; with campaigns also one combined `editor-import.csv` |
 
 Keyword Planner methods are not allowed at the Explorer access level at all; they need Basic access. Explorer allows 2,880 operations a day for other calls, Basic 15,000. The CLI batches seeds, sleeps between batches and backs off on `RESOURCE_EXHAUSTED`. Money fields in GAQL results are micros: divide by 1,000,000.

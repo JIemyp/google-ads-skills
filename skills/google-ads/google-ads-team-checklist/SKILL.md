@@ -39,8 +39,8 @@ The review rules the department head applies before accepting Google Ads work in
 ### Changes
 
 10. Writes happen only through `google-ads-write`: a preview with the `planHash`, an owner decision recorded in Handoff (quoted in the task), execution with `--approved-hash`, a read-back, and the undo plan attached.
-11. Everything created is PAUSED. Enabling is a separate approved change.
-12. Bulk keywords, negatives and RSAs (more than 25 changes) are delivered as Google Ads Editor CSV attached to the task, not applied through the API. Change kinds `gads mutate` does not support (bid strategy, audiences, PMax settings, new campaign settings, conversion goals, recommendations) come as exact manual steps with an owner decision; a claim that the agent applied one is a failure.
+11. Everything created is PAUSED. Enabling is a separate enable plan (`"plan_kind": "enable"`), prepared and executed only on the owner's explicit command; an enable mixed into another plan, or executed on a general OK, is a failure.
+12. Supported kinds (new Search campaigns through a `campaign_build` plan, ad groups, RSAs, keywords, negatives, bidding strategy and targets, conversion goals, audiences, renames, statuses, budgets, bids) are applied by the department through `gads mutate`, not handed to the owner as manual steps. More than 25 changes are split into separately approved plans (one campaign build may hold up to 200). Editor CSV is an optional bulk path only. Change kinds `gads mutate` does not support (the list in `google-ads-write`: removals, PMax, assets, schedules, settings of existing campaigns' locations, languages and networks, recommendations, others) come as exact manual steps with an owner decision; a claim that the agent applied one is a failure.
 13. The money effect is stated: the monthly maximum for any budget or spend change (daily difference x 30.4) and who bears it.
 14. Every item is listed. "And N others" is a failure.
 15. Launches have a filled `google-ads-preflight`.
