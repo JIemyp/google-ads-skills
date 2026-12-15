@@ -1,24 +1,52 @@
 """Safe write workflow: PREVIEW (default) then EXECUTE with an approved hash.
 
-Plan file (JSON): {"description": "...", "operations": [ {"kind": "...", ...}, ... ]}
-Money fields (`amount`, `cpc_bid`) are in account currency units, never micros.
+Plan file (JSON): {"description": "...", "plan_kind": "changes|campaign_build|enable", "operations": [...]}
+plan_kind (absent = "changes"):
+  changes         at most 25 operations of the kinds below; nothing may become ENABLED
+  campaign_build  ONE new Search campaign tree: campaign_create first, then only creates that hang off its refs
+                  (ad groups, keywords, negatives, RSAs, audiences); at most 200 operations; one atomic request
+  enable          only *_status operations with status ENABLED (never mixed with anything else). Starts spending:
+                  executed ONLY on the owner's explicit command; the preview states the monthly maximum (daily x 30.4)
+Everything new is created PAUSED. Removals are not supported (pause instead). Shared budgets and portfolio bid
+strategies are refused. Money fields (`amount`, `cpc_bid`, `daily_budget`, `cpc_cap`, `target_cpa`) are in account
+currency units, never micros; `target_roas` is a ratio (3.5 = 350%).
+Refs: campaign_create / ad_group_create carry "ref"; later creates name the parent by campaign_ref / ad_group_ref
+instead of campaign_id / ad_group_id (temporary resource names inside the one request).
 Supported kinds:
-  campaign_status        campaign_id, status (PAUSED|ENABLED)
+  campaign_status        campaign_id, status (PAUSED; ENABLED only in an enable plan)
   campaign_budget_amount campaign_id, amount            (refused for shared budgets)
   ad_group_status        ad_group_id, status
-  keyword_add            ad_group_id, text, match_type, [cpc_bid], [status=PAUSED only]
+  keyword_add            ad_group_id|ad_group_ref, text, match_type, [cpc_bid], [status=PAUSED only]
   keyword_status         ad_group_id, criterion_id, status
   keyword_cpc_bid        ad_group_id, criterion_id, cpc_bid
-  negative_keyword_add   level (ad_group|campaign), ad_group_id|campaign_id, text, match_type
+  negative_keyword_add   level (ad_group|campaign), ad_group_id|ad_group_ref|campaign_id|campaign_ref, text, match_type
   shared_negative_add    shared_set_id, text, match_type
   ad_status              ad_group_id, ad_id, status
+  audience_status        ad_group_id, criterion_id, status          (audience criteria of an ad group)
+  campaign_create        ref, name, daily_budget, bidding_strategy (+cpc_cap|target_cpa|target_roas), search_partners,
+                         display_network, locations, [excluded_locations], [location_targeting=PRESENCE|
+                         PRESENCE_OR_INTEREST], languages, eu_political_ads, [final_url_suffix], [start_date],
+                         [end_date], [audience_mode]                 (campaign_build plans only)
+  ad_group_create        ref, name, campaign_id|campaign_ref, [cpc_bid], [audience_mode]
+  rsa_create             ad_group_id|ad_group_ref, final_url, headlines (3-15, text or {text, pin}),
+                         descriptions (2-4), [path1], [path2]
+  audience_add           level (ad_group|campaign), <level>_id|<level>_ref, audience_type (user_list|user_interest|
+                         custom_audience), audience_id
+  audience_mode          level, <level>_id, mode (OBSERVATION|TARGETING)
+  campaign_bidding       campaign_id, bidding_strategy (MAXIMIZE_CLICKS [cpc_cap] | MAXIMIZE_CONVERSIONS |
+                         TARGET_CPA target_cpa | MAXIMIZE_CONVERSION_VALUE | TARGET_ROAS target_roas | MANUAL_CPC)
+  rename                 entity (campaign|ad_group), <entity>_id, name
+  conversion_action_primary  conversion_action_id, primary (true = primary, false = secondary)
+  account_goal_biddable  category, origin, biddable           (account default goals)
+  campaign_goal_biddable campaign_id, category, origin, biddable
+  campaign_goal_level    campaign_id, level (CUSTOMER = account default goals | CAMPAIGN = campaign-specific goals)
 """
 import hashlib
 import json
 import math
 import os
 
-from gads_common import (MUTATE_TIMEOUT, PlanError, RefusedError, StateUnknownError, mask_id,
+from gads_common import (MUTATE_TIMEOUT, PlanError, RefusedError, StateUnknownError, gaql_escape, mask_id,
                          mask_text, rejected_by_google, run_query, table, with_backoff)
 
 MAX_OPS = 25
@@ -33,6 +61,7 @@ class Ctx:
     def __init__(self, client, ga, customer_id, sleep=None):
         self.client, self.ga, self.cid = client, ga, customer_id
         self.sleep = sleep
+        self.refs, self.next_temp, self.spans = {}, -1, []
 
     def q(self, gaql):
         kw = {"sleep": self.sleep} if self.sleep else {}
@@ -310,10 +339,24 @@ def _h_keyword_existing(kind, mutate_field):
                 describe=describe, undo=undo)
 
 
+def _criterion_readback(res, with_status):
+    """Read back a created criterion by the resource name Google returned (used when its parent was created in
+    the same plan, so the parent id was not known at preview)."""
+    def readback(ctx, op, rn):
+        st = f", {res}.status, {res}.cpc_bid_micros" if with_status else ""
+        rows = ctx.q(f"SELECT {res}.criterion_id, {res}.keyword.text{st} FROM {res} WHERE {res}.resource_name = '%s'"
+                     % gaql_escape(rn)) if rn else []
+        if not rows:
+            return {"found": False}
+        r = rows[0]
+        return {"found": True, "status": r.get(f"{res}.status"), "cpc_bid_micros": r.get(f"{res}.cpc_bid_micros")}
+    return readback
+
+
 def _h_keyword_add():
     def validate(op):
-        _require(op, "ad_group_id", "text", "match_type")
-        _id(op, "ad_group_id"); _match(op)
+        _require(op, "text", "match_type")
+        _parent(op, "ad_group"); _match(op)
         st = str(op.get("status", "PAUSED")).upper()
         if st != "PAUSED":
             raise PlanError(f"keyword_add: new keywords must be created PAUSED, got {op.get('status')!r}")
@@ -321,6 +364,8 @@ def _h_keyword_add():
             _positive(op, "cpc_bid")
 
     def read(ctx, op):
+        if _parent(op, "ad_group")[0] == "ref":  # the ad group is created earlier in this plan: nothing to read
+            return {"found": False, "ad_group_found": True, "ad_group": None, "ad_group_status": "PAUSED (new)"}
         ag = ctx.q("SELECT ad_group.id, ad_group.name, ad_group.status FROM ad_group WHERE ad_group.id = %s" % _id(op, "ad_group_id"))
         if not ag:
             return {"found": False, "ad_group_found": False}
@@ -339,7 +384,7 @@ def _h_keyword_add():
                                "(compared ignoring case and extra spaces)")
         mo = ctx.client.get_type("MutateOperation")
         c = mo.ad_group_criterion_operation.create
-        c.ad_group = f"customers/{ctx.cid}/adGroups/{_id(op, 'ad_group_id')}"
+        c.ad_group = _parent_resource(ctx, op, "ad_group")
         c.status = ctx.client.enums.AdGroupCriterionStatusEnum.PAUSED
         c.keyword.text = op["text"]
         c.keyword.match_type = ctx.client.enums.KeywordMatchTypeEnum[_match(op)]
@@ -355,39 +400,42 @@ def _h_keyword_add():
 
     def describe(op, before):
         bid = f" cpc {float(op['cpc_bid']):.2f}" if "cpc_bid" in op else ""
-        return (f"ad group {op['ad_group_id']} {before.get('ad_group') or ''}".strip(), "keyword",
+        return (_parent_label(op, "ad_group", {"parent": before.get("ad_group")}), "keyword",
                 "(absent)", f"[{_match(op)}] {op['text']} PAUSED{bid}")
 
     def undo(op, before):
-        return None, f"remove keyword [{_match(op)}] '{op['text']}' from ad group {op['ad_group_id']} (it was created PAUSED; the API plan format has no remove)"
+        where = op.get("ad_group_id") or f"(new, ref {op.get('ad_group_ref')})"
+        return None, f"remove keyword [{_match(op)}] '{op['text']}' from ad group {where} (it was created PAUSED; the API plan format has no remove)"
 
     def shown(op, after):
         if not after.get("found"):
             return "MISSING"
         return f"present {after.get('status')}" + (f" cpc {money(after.get('cpc_bid_micros'))}" if "cpc_bid" in op else "")
 
-    return dict(allowed=lambda op: {"ad_group_id", "text", "match_type", "cpc_bid", "status"}, validate=validate,
-                read=read, build=build, expected=expected, describe=describe, undo=undo, shown=shown)
+    return dict(allowed=lambda op: {"ad_group_id", "ad_group_ref", "text", "match_type", "cpc_bid", "status"},
+                validate=validate, read=read, build=build, expected=expected, describe=describe, undo=undo,
+                shown=shown, readback=_criterion_readback("ad_group_criterion", True))
 
 
 def _h_negative_add():
     def pid(op):
-        return op["ad_group_id"] if op["level"] == "ad_group" else op["campaign_id"]
+        ent = op["level"]
+        return op.get(f"{ent}_id") or f"(new, ref {op.get(ent + '_ref')})"
 
     def allowed(op):
-        return {"level", "text", "match_type", "ad_group_id" if op.get("level") == "ad_group" else "campaign_id"}
+        ent = "ad_group" if op.get("level") == "ad_group" else "campaign"
+        return {"level", "text", "match_type", f"{ent}_id", f"{ent}_ref"}
 
     def validate(op):
         _require(op, "level", "text", "match_type")
         _match(op)
-        if op["level"] == "ad_group":
-            _require(op, "ad_group_id"); _id(op, "ad_group_id")
-        elif op["level"] == "campaign":
-            _require(op, "campaign_id"); _id(op, "campaign_id")
-        else:
+        if op["level"] not in ("ad_group", "campaign"):
             raise PlanError("negative_keyword_add: level must be ad_group or campaign")
+        _parent(op, op["level"])
 
     def read(ctx, op):
+        if _parent(op, op["level"])[0] == "ref":
+            return {"found": False, "parent_found": True, "parent": None}
         if op["level"] == "ad_group":
             parent = ctx.q("SELECT ad_group.id, ad_group.name FROM ad_group WHERE ad_group.id = %s" % _id(op, "ad_group_id"))
             rows = keyword_rows(ctx, "ad_group", _id(op, "ad_group_id"), True) if parent else []
@@ -408,10 +456,10 @@ def _h_negative_add():
         mo = ctx.client.get_type("MutateOperation")
         if op["level"] == "ad_group":
             c = mo.ad_group_criterion_operation.create
-            c.ad_group = f"customers/{ctx.cid}/adGroups/{_id(op, 'ad_group_id')}"
+            c.ad_group = _parent_resource(ctx, op, "ad_group")
         else:
             c = mo.campaign_criterion_operation.create
-            c.campaign = f"customers/{ctx.cid}/campaigns/{_id(op, 'campaign_id')}"
+            c.campaign = _parent_resource(ctx, op, "campaign")
         c.negative = True
         c.keyword.text = op["text"]
         c.keyword.match_type = ctx.client.enums.KeywordMatchTypeEnum[_match(op)]
@@ -424,8 +472,12 @@ def _h_negative_add():
     def undo(op, before):
         return None, f"remove negative [{_match(op)}] '{op['text']}' from {op['level']} {pid(op)}"
 
+    def readback(ctx, op, rn):
+        return _criterion_readback("ad_group_criterion" if op["level"] == "ad_group" else "campaign_criterion",
+                                   False)(ctx, op, rn)
+
     return dict(allowed=allowed, validate=validate, read=read, build=build, expected=lambda op: {"found": True},
-                describe=describe, undo=undo)
+                describe=describe, undo=undo, readback=readback)
 
 
 def _h_shared_negative():
@@ -503,6 +555,1016 @@ def _h_ad_status():
                 expected=lambda op: {"status": _status(op)}, describe=describe, undo=undo)
 
 
+# ---------------------------------------------------------------------------
+# New entities (owner decision 15.12): campaign build, ad groups, responsive search ads, bidding, renames,
+# conversion goals, audiences. Creates are always PAUSED. A create may name its parent by a `*_ref` defined by an
+# earlier create in the same plan; refs become temporary resource names (negative ids) inside the ONE atomic
+# GoogleAdsService.Mutate, so a whole campaign tree is created or nothing is.
+# ---------------------------------------------------------------------------
+BIDDING = ("MAXIMIZE_CLICKS", "MAXIMIZE_CONVERSIONS", "TARGET_CPA", "MAXIMIZE_CONVERSION_VALUE", "TARGET_ROAS",
+           "MANUAL_CPC")
+BIDDING_LABEL = {"MAXIMIZE_CLICKS": "Maximize clicks", "MAXIMIZE_CONVERSIONS": "Maximize conversions",
+                 "TARGET_CPA": "Maximize conversions with target CPA",
+                 "MAXIMIZE_CONVERSION_VALUE": "Maximize conversion value",
+                 "TARGET_ROAS": "Maximize conversion value with target ROAS", "MANUAL_CPC": "Manual CPC"}
+BIDDING_KEYS = {"bidding_strategy", "cpc_cap", "target_cpa", "target_roas"}
+AUDIENCE_MODES = ("OBSERVATION", "TARGETING")
+AUDIENCE_TYPES = {  # plan value -> (criterion field, its resource field, collection, GAQL criterion type)
+    "user_list": ("user_list", "user_list", "userLists", "USER_LIST"),
+    "user_interest": ("user_interest", "user_interest_category", "userInterests", "USER_INTEREST"),
+    "custom_audience": ("custom_audience", "custom_audience", "customAudiences", "CUSTOM_AUDIENCE"),
+}
+HEADLINE_PINS = ("HEADLINE_1", "HEADLINE_2", "HEADLINE_3")
+DESCRIPTION_PINS = ("DESCRIPTION_1", "DESCRIPTION_2")
+MAX_LOCATIONS = 100
+DATE_RE = r"^\d{4}-\d{2}-\d{2}$"
+
+
+def _bool(op, key):
+    if not isinstance(op.get(key), bool):
+        raise PlanError(f"{op['kind']}: '{key}' must be true or false (no default is assumed)")
+    return op[key]
+
+
+def _choice(op, key, allowed, default=None):
+    v = op.get(key, default)
+    v = str(v).upper() if v is not None else None
+    if v not in allowed:
+        raise PlanError(f"{op['kind']}: '{key}' must be one of {', '.join(allowed)}, got {op.get(key)!r}")
+    return v
+
+
+def _const_ids(op, key, prefix, required):
+    vals = op.get(key)
+    if vals is None and not required:
+        return []
+    if not isinstance(vals, list) or (required and not vals):
+        raise PlanError(f"{op['kind']}: '{key}' must be a non-empty list of numeric ids")
+    out = []
+    for v in vals:
+        s = str(v).strip()
+        if s.lower().startswith(prefix.lower() + "/"):
+            s = s[len(prefix) + 1:]
+        if isinstance(v, bool) or not s.isdigit():
+            raise PlanError(f"{op['kind']}: '{key}' entries must be numeric ids ({prefix}/<id> or <id>), got {v!r}")
+        out.append(f"{prefix}/{s}")
+    if len(set(out)) != len(out):
+        raise PlanError(f"{op['kind']}: '{key}' has duplicates")
+    return out
+
+
+def _name(op, key="name", limit=255):
+    n = op.get(key)
+    if not isinstance(n, str) or not n.strip():
+        raise PlanError(f"{op['kind']}: '{key}' is required")
+    if n != n.strip() or "  " in n:
+        raise PlanError(f"{op['kind']}: '{key}' must not have leading, trailing or double spaces")
+    if len(n) > limit:
+        raise PlanError(f"{op['kind']}: '{key}' is longer than {limit} characters")
+    return n
+
+
+def _paused_only(op):
+    if str(op.get("status", "PAUSED")).upper() != "PAUSED":
+        raise PlanError(f"{op['kind']}: everything new is created PAUSED (got status {op.get('status')!r}); "
+                        "enabling is a separate enable plan on the owner's command")
+
+
+def _parent(op, entity):
+    """('id', '123') or ('ref', 'g1') for entity 'campaign' / 'ad_group'; exactly one of <entity>_id / _ref."""
+    has_id, has_ref = op.get(f"{entity}_id") not in (None, ""), op.get(f"{entity}_ref") not in (None, "")
+    if has_id == has_ref:
+        raise PlanError(f"{op['kind']}: give exactly one of '{entity}_id' (existing) or '{entity}_ref' "
+                        "(created earlier in this plan)")
+    return ("id", _id(op, f"{entity}_id")) if has_id else ("ref", str(op[f"{entity}_ref"]))
+
+
+def _parent_resource(ctx, op, entity):
+    how, v = _parent(op, entity)
+    if how == "ref":
+        if v not in ctx.refs:
+            raise PlanError(f"{op['kind']}: {entity}_ref {v!r} is not created earlier in this plan")
+        return ctx.refs[v]
+    coll = "campaigns" if entity == "campaign" else "adGroups"
+    return f"customers/{ctx.cid}/{coll}/{v}"
+
+
+def _parent_label(op, entity, before):
+    how, v = _parent(op, entity)
+    label = entity.replace("_", " ")
+    if how == "ref":
+        return f"new {label} (ref {v})"
+    return f"{label} {v} {before.get('parent') or ''}".strip()
+
+
+def _temp(ctx, collection):
+    rn = f"customers/{ctx.cid}/{collection}/{ctx.next_temp}"
+    ctx.next_temp -= 1
+    return rn
+
+
+def _mask(update_mask, *paths):
+    update_mask.paths.extend(paths)
+
+
+def _date(op, key):
+    import re as _re
+    import datetime as _dt
+    v = op.get(key)
+    if v is None:
+        return None
+    if not isinstance(v, str) or not _re.match(DATE_RE, v):
+        raise PlanError(f"{op['kind']}: '{key}' must be YYYY-MM-DD")
+    try:
+        _dt.date.fromisoformat(v)
+    except ValueError:
+        raise PlanError(f"{op['kind']}: '{key}' is not a real date: {v}")
+    return v
+
+
+# ------------------------------------------------------------------ bidding (create and change)
+def validate_bidding(op):
+    s = _choice(op, "bidding_strategy", BIDDING)
+    need = {"TARGET_CPA": "target_cpa", "TARGET_ROAS": "target_roas"}.get(s)
+    may = {"MAXIMIZE_CLICKS": {"cpc_cap"}, "TARGET_CPA": {"target_cpa"}, "TARGET_ROAS": {"target_roas"}}.get(s, set())
+    for k in ("cpc_cap", "target_cpa", "target_roas"):
+        if k in op and k not in may:
+            raise PlanError(f"{op['kind']}: '{k}' does not belong to {s}"
+                            + (" (use TARGET_CPA / TARGET_ROAS for a target)" if k != "cpc_cap" else
+                               " (a CPC cap is set only with MAXIMIZE_CLICKS)"))
+    if need and need not in op:
+        raise PlanError(f"{op['kind']}: {s} needs '{need}'")
+    for k in may & set(op):
+        _positive(op, k)
+    if "target_roas" in op and float(op["target_roas"]) > 1000:
+        raise PlanError(f"{op['kind']}: 'target_roas' is a ratio (3.5 means 350%); {op['target_roas']} is too high")
+    return s
+
+
+def want_bidding(op):
+    """The bidding state the op asks for, in the same normalized form as read_bidding()."""
+    s = str(op["bidding_strategy"]).upper()
+    w = {"strategy": s}
+    if s == "MAXIMIZE_CLICKS":
+        w["cpc_cap_micros"] = micros(op["cpc_cap"]) if "cpc_cap" in op else None
+    if s == "TARGET_CPA":
+        w["target_cpa_micros"] = micros(op["target_cpa"])
+    if s == "TARGET_ROAS":
+        w["target_roas"] = round(float(op["target_roas"]), 4)
+    return w
+
+
+BIDDING_FIELDS = ("campaign.bidding_strategy_type, campaign.bidding_strategy, "
+                  "campaign.target_spend.cpc_bid_ceiling_micros, campaign.maximize_conversions.target_cpa_micros, "
+                  "campaign.maximize_conversion_value.target_roas, campaign.target_cpa.target_cpa_micros, "
+                  "campaign.target_roas.target_roas")
+
+
+def read_bidding(r):
+    """Normalized bidding of a campaign row. Maximize conversions with a target reads as TARGET_CPA, the old
+    standard Target CPA / Target ROAS strategies read as TARGET_CPA / TARGET_ROAS too."""
+    t = r.get("campaign.bidding_strategy_type")
+    if t == "TARGET_SPEND":
+        cap = r.get("campaign.target_spend.cpc_bid_ceiling_micros") or None
+        return {"strategy": "MAXIMIZE_CLICKS", "cpc_cap_micros": int(cap) if cap else None}
+    if t == "MAXIMIZE_CONVERSIONS":
+        tc = r.get("campaign.maximize_conversions.target_cpa_micros") or 0
+        return {"strategy": "TARGET_CPA", "target_cpa_micros": int(tc)} if tc else {"strategy": "MAXIMIZE_CONVERSIONS"}
+    if t == "TARGET_CPA":
+        return {"strategy": "TARGET_CPA", "target_cpa_micros": int(r.get("campaign.target_cpa.target_cpa_micros") or 0)}
+    if t == "MAXIMIZE_CONVERSION_VALUE":
+        tr = r.get("campaign.maximize_conversion_value.target_roas") or 0
+        return ({"strategy": "TARGET_ROAS", "target_roas": round(float(tr), 4)} if tr
+                else {"strategy": "MAXIMIZE_CONVERSION_VALUE"})
+    if t == "TARGET_ROAS":
+        return {"strategy": "TARGET_ROAS", "target_roas": round(float(r.get("campaign.target_roas.target_roas") or 0), 4)}
+    if t == "MANUAL_CPC":
+        return {"strategy": "MANUAL_CPC"}
+    return {"strategy": str(t), "unsupported": True}
+
+
+def bidding_text(b):
+    s = b["strategy"]
+    if b.get("unsupported"):
+        return f"{s} (not changeable by this tool)"
+    txt = BIDDING_LABEL.get(s, s)
+    if b.get("cpc_cap_micros"):
+        txt += f", CPC cap {money(b['cpc_cap_micros'])}"
+    elif s == "MAXIMIZE_CLICKS":
+        txt += ", no CPC cap"
+    if b.get("target_cpa_micros"):
+        txt += f" {money(b['target_cpa_micros'])}"
+    if b.get("target_roas"):
+        txt += f" {b['target_roas'] * 100:.0f}%"
+    return txt
+
+
+def apply_bidding(client, camp, want):
+    """Set the bidding oneof on a Campaign message; returns the update-mask paths (masks are written by hand:
+    the generic helper drops empty messages and false booleans)."""
+    s = want["strategy"]
+    if s == "MAXIMIZE_CLICKS":
+        client.copy_from(camp.target_spend, client.get_type("TargetSpend"))
+        if want.get("cpc_cap_micros"):
+            camp.target_spend.cpc_bid_ceiling_micros = want["cpc_cap_micros"]
+        return ["target_spend.cpc_bid_ceiling_micros"]
+    if s in ("MAXIMIZE_CONVERSIONS", "TARGET_CPA"):
+        client.copy_from(camp.maximize_conversions, client.get_type("MaximizeConversions"))
+        if want.get("target_cpa_micros"):
+            camp.maximize_conversions.target_cpa_micros = want["target_cpa_micros"]
+        return ["maximize_conversions.target_cpa_micros"]
+    if s in ("MAXIMIZE_CONVERSION_VALUE", "TARGET_ROAS"):
+        client.copy_from(camp.maximize_conversion_value, client.get_type("MaximizeConversionValue"))
+        if want.get("target_roas"):
+            camp.maximize_conversion_value.target_roas = want["target_roas"]
+        return ["maximize_conversion_value.target_roas"]
+    if s == "MANUAL_CPC":
+        client.copy_from(camp.manual_cpc, client.get_type("ManualCpc"))
+        camp.manual_cpc.enhanced_cpc_enabled = False
+        return ["manual_cpc.enhanced_cpc_enabled"]
+    raise PlanError(f"unsupported bidding strategy {s}")
+
+
+def _audience_restrictions(client, holder, current, mode):
+    """Replace only the AUDIENCE entry of a targeting setting; other dimensions are kept as read."""
+    keep = [r for r in (current or []) if r.get("targeting_dimension") != "AUDIENCE"]
+    for r in keep + [{"targeting_dimension": "AUDIENCE", "bid_only": mode == "OBSERVATION"}]:
+        tr = client.get_type("TargetRestriction")
+        tr.targeting_dimension = client.enums.TargetingDimensionEnum[r["targeting_dimension"]]
+        tr.bid_only = bool(r.get("bid_only", False))
+        holder.targeting_setting.target_restrictions.append(tr)
+
+
+def audience_mode_of(restrictions):
+    for r in restrictions or []:
+        if r.get("targeting_dimension") == "AUDIENCE":
+            return "OBSERVATION" if r.get("bid_only") else "TARGETING"
+    return None
+
+
+# ------------------------------------------------------------------ campaign_create (campaign-build plans only)
+CAMPAIGN_CREATE_KEYS = ({"ref", "name", "daily_budget", "search_partners", "display_network", "locations",
+                         "excluded_locations", "location_targeting", "languages", "eu_political_ads",
+                         "final_url_suffix", "start_date", "end_date", "audience_mode", "status"} | BIDDING_KEYS)
+
+Q_CAMPAIGN_CREATED = ("SELECT campaign.id, campaign.name, campaign.status, campaign.advertising_channel_type, "
+                      + BIDDING_FIELDS + ", campaign.network_settings.target_google_search, "
+                      "campaign.network_settings.target_search_network, campaign.network_settings.target_content_network, "
+                      "campaign.geo_target_type_setting.positive_geo_target_type, "
+                      "campaign.contains_eu_political_advertising, campaign.final_url_suffix, "
+                      "campaign.start_date_time, campaign.end_date_time, campaign_budget.amount_micros, "
+                      "campaign_budget.explicitly_shared FROM campaign WHERE campaign.resource_name = '{rn}'")
+
+
+def _h_campaign_create():
+    def validate(op):
+        _require(op, "ref", "name", "daily_budget", "bidding_strategy")
+        _name(op)
+        _positive(op, "daily_budget")
+        validate_bidding(op)
+        _bool(op, "search_partners"); _bool(op, "display_network"); _bool(op, "eu_political_ads")
+        locs = _const_ids(op, "locations", "geoTargetConstants", True)
+        excl = _const_ids(op, "excluded_locations", "geoTargetConstants", False)
+        if set(locs) & set(excl):
+            raise PlanError("campaign_create: a location is both targeted and excluded")
+        if len(locs) + len(excl) > MAX_LOCATIONS:
+            raise PlanError(f"campaign_create: more than {MAX_LOCATIONS} locations; split the build")
+        _choice(op, "location_targeting", ("PRESENCE", "PRESENCE_OR_INTEREST"), "PRESENCE")
+        _const_ids(op, "languages", "languageConstants", True)
+        if "audience_mode" in op:
+            _choice(op, "audience_mode", AUDIENCE_MODES)
+        suf = op.get("final_url_suffix")
+        if suf is not None and (not isinstance(suf, str) or suf.startswith(("?", "&")) or " " in suf):
+            raise PlanError("campaign_create: 'final_url_suffix' is the part after '?', without '?' and spaces")
+        sd, ed = _date(op, "start_date"), _date(op, "end_date")
+        if sd and ed and ed < sd:
+            raise PlanError("campaign_create: end_date is before start_date")
+        _paused_only(op)
+
+    def read(ctx, op):
+        taken = ctx.q("SELECT campaign.id FROM campaign WHERE campaign.name = '%s' AND campaign.status != 'REMOVED'"
+                      % gaql_escape(op["name"]))
+        btaken = ctx.q("SELECT campaign_budget.id FROM campaign_budget WHERE campaign_budget.name = '%s' "
+                       "AND campaign_budget.status != 'REMOVED'" % gaql_escape(budget_name(op)))
+        return {"found": False, "name_taken": bool(taken), "budget_name_taken": bool(btaken)}
+
+    def build(ctx, op, before):
+        if before.get("name_taken"):
+            raise RefusedError(f"campaign_create: a campaign named {op['name']!r} already exists")
+        if before.get("budget_name_taken"):
+            raise RefusedError(f"campaign_create: a budget named {budget_name(op)!r} already exists")
+        cl, e = ctx.client, ctx.client.enums
+        out = []
+        mb = cl.get_type("MutateOperation")
+        b = mb.campaign_budget_operation.create
+        b.resource_name = _temp(ctx, "campaignBudgets")
+        b.name = budget_name(op)
+        b.amount_micros = micros(op["daily_budget"])
+        b.delivery_method = e.BudgetDeliveryMethodEnum.STANDARD
+        b.explicitly_shared = False
+        out.append(mb)
+        mc = cl.get_type("MutateOperation")
+        c = mc.campaign_operation.create
+        c.resource_name = _temp(ctx, "campaigns")
+        ctx.refs[str(op["ref"])] = c.resource_name
+        c.name = op["name"]
+        c.status = e.CampaignStatusEnum.PAUSED
+        c.advertising_channel_type = e.AdvertisingChannelTypeEnum.SEARCH
+        c.campaign_budget = b.resource_name
+        apply_bidding(cl, c, want_bidding(op))
+        c.network_settings.target_google_search = True
+        c.network_settings.target_search_network = op["search_partners"]
+        c.network_settings.target_content_network = op["display_network"]
+        c.network_settings.target_partner_search_network = False
+        c.geo_target_type_setting.positive_geo_target_type = e.PositiveGeoTargetTypeEnum[
+            _choice(op, "location_targeting", ("PRESENCE", "PRESENCE_OR_INTEREST"), "PRESENCE")]
+        c.geo_target_type_setting.negative_geo_target_type = e.NegativeGeoTargetTypeEnum.PRESENCE
+        c.contains_eu_political_advertising = e.EuPoliticalAdvertisingStatusEnum[
+            "CONTAINS_EU_POLITICAL_ADVERTISING" if op["eu_political_ads"] else "DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING"]
+        if op.get("final_url_suffix"):
+            c.final_url_suffix = op["final_url_suffix"]
+        if op.get("start_date"):
+            c.start_date_time = f"{op['start_date']} 00:00:00"
+        if op.get("end_date"):
+            c.end_date_time = f"{op['end_date']} 23:59:59"
+        if op.get("audience_mode"):
+            _audience_restrictions(cl, c, [], op["audience_mode"].upper())
+        out.append(mc)
+        for res, neg in ([(r, False) for r in _const_ids(op, "locations", "geoTargetConstants", True)]
+                         + [(r, True) for r in _const_ids(op, "excluded_locations", "geoTargetConstants", False)]):
+            m = cl.get_type("MutateOperation")
+            cc = m.campaign_criterion_operation.create
+            cc.campaign = c.resource_name
+            cc.location.geo_target_constant = res
+            if neg:
+                cc.negative = True
+            out.append(m)
+        for res in _const_ids(op, "languages", "languageConstants", True):
+            m = cl.get_type("MutateOperation")
+            cc = m.campaign_criterion_operation.create
+            cc.campaign = c.resource_name
+            cc.language.language_constant = res
+            out.append(m)
+        return out
+
+    def readback(ctx, op, rn):
+        rows = ctx.q(Q_CAMPAIGN_CREATED.format(rn=gaql_escape(rn))) if rn else []
+        if not rows:
+            return {"found": False}
+        r = rows[0]
+        crit = ctx.q("SELECT campaign_criterion.type, campaign_criterion.negative FROM campaign_criterion "
+                     f"WHERE campaign.id = {r['campaign.id']} AND campaign_criterion.type IN (LOCATION, LANGUAGE)")
+        return {"found": True, "status": r["campaign.status"], "name": r["campaign.name"],
+                "channel": r["campaign.advertising_channel_type"],
+                "daily_budget_micros": int(r["campaign_budget.amount_micros"]),
+                "bidding": read_bidding(r),
+                "search_partners": bool(r["campaign.network_settings.target_search_network"]),
+                "display_network": bool(r["campaign.network_settings.target_content_network"]),
+                "location_targeting": r["campaign.geo_target_type_setting.positive_geo_target_type"],
+                "eu_political_ads": r["campaign.contains_eu_political_advertising"] == "CONTAINS_EU_POLITICAL_ADVERTISING",
+                "locations": sum(1 for x in crit if x["campaign_criterion.type"] == "LOCATION"),
+                "languages": sum(1 for x in crit if x["campaign_criterion.type"] == "LANGUAGE")}
+
+    def expected(op):
+        return {"found": True, "status": "PAUSED", "name": op["name"], "channel": "SEARCH",
+                "daily_budget_micros": micros(op["daily_budget"]), "bidding": want_bidding(op),
+                "search_partners": op["search_partners"], "display_network": op["display_network"],
+                "location_targeting": str(op.get("location_targeting", "PRESENCE")).upper(),
+                "eu_political_ads": op["eu_political_ads"],
+                "locations": len(op["locations"]) + len(op.get("excluded_locations") or []),
+                "languages": len(op["languages"])}
+
+    def describe(op, before):
+        nets = "Google Search" + (" + Search partners" if op["search_partners"] else "") + \
+               (" + Display" if op["display_network"] else "")
+        parts = [f"PAUSED Search campaign '{op['name']}'", f"daily budget {float(op['daily_budget']):.2f} (own, not shared)",
+                 bidding_text(want_bidding(op)), f"networks: {nets}",
+                 f"locations {', '.join(str(x) for x in op['locations'])} "
+                 f"({str(op.get('location_targeting', 'PRESENCE')).lower().replace('_', ' ')})"]
+        if op.get("excluded_locations"):
+            parts.append("excluded " + ", ".join(str(x) for x in op["excluded_locations"]))
+        parts.append("languages " + ", ".join(str(x) for x in op["languages"]))
+        parts.append("EU political ads: " + ("yes" if op["eu_political_ads"] else "no"))
+        if op.get("final_url_suffix"):
+            parts.append(f"final URL suffix {op['final_url_suffix']}")
+        if op.get("start_date") or op.get("end_date"):
+            parts.append(f"dates {op.get('start_date') or 'now'} .. {op.get('end_date') or 'no end'}")
+        if op.get("audience_mode"):
+            parts.append(f"audiences: {op['audience_mode'].lower()}")
+        return f"new campaign (ref {op['ref']})", "campaign", "(absent)", "; ".join(parts)
+
+    def undo(op, before):
+        return None, (f"campaign '{op['name']}' was created PAUSED and spends nothing; if it is not wanted, remove it "
+                      "by hand in Google Ads (this tool never removes)")
+
+    def shown(op, after):
+        if not after.get("found"):
+            return "MISSING"
+        return (f"{after['status']} {after['channel']} budget {money(after['daily_budget_micros'])} "
+                f"{bidding_text(after['bidding'])}; {after['locations']} locations, {after['languages']} languages")
+
+    return dict(allowed=lambda op: CAMPAIGN_CREATE_KEYS, validate=validate, read=read, build=build, expected=expected,
+                describe=describe, undo=undo, readback=readback, shown=shown, primary=1)
+
+
+def budget_name(op):
+    return f"{op['name']} budget"
+
+
+# ------------------------------------------------------------------ ad_group_create
+def _h_ad_group_create():
+    def validate(op):
+        _require(op, "ref", "name")
+        _name(op)
+        _parent(op, "campaign")
+        if "cpc_bid" in op:
+            _positive(op, "cpc_bid")
+        if "audience_mode" in op:
+            _choice(op, "audience_mode", AUDIENCE_MODES)
+        _paused_only(op)
+
+    def read(ctx, op):
+        how, v = _parent(op, "campaign")
+        if how == "ref":
+            return {"found": False, "parent_found": True, "name_taken": False}
+        camp = ctx.q(f"SELECT campaign.id, campaign.name FROM campaign WHERE campaign.id = {v} "
+                     "AND campaign.status != 'REMOVED'")
+        if not camp:
+            return {"found": False, "parent_found": False}
+        taken = ctx.q(f"SELECT ad_group.id FROM ad_group WHERE campaign.id = {v} AND ad_group.name = '%s' "
+                      "AND ad_group.status != 'REMOVED'" % gaql_escape(op["name"]))
+        return {"found": False, "parent_found": True, "parent": camp[0]["campaign.name"], "name_taken": bool(taken)}
+
+    def build(ctx, op, before):
+        if not before.get("parent_found"):
+            raise RefusedError(f"ad_group_create: campaign {op.get('campaign_id')} not found")
+        if before.get("name_taken"):
+            raise RefusedError(f"ad_group_create: ad group {op['name']!r} already exists in campaign {op.get('campaign_id')}")
+        mo = ctx.client.get_type("MutateOperation")
+        a = mo.ad_group_operation.create
+        a.resource_name = _temp(ctx, "adGroups")
+        ctx.refs[str(op["ref"])] = a.resource_name
+        a.campaign = _parent_resource(ctx, op, "campaign")
+        a.name = op["name"]
+        a.status = ctx.client.enums.AdGroupStatusEnum.PAUSED
+        a.type_ = ctx.client.enums.AdGroupTypeEnum.SEARCH_STANDARD
+        if "cpc_bid" in op:
+            a.cpc_bid_micros = micros(op["cpc_bid"])
+        if op.get("audience_mode"):
+            _audience_restrictions(ctx.client, a, [], op["audience_mode"].upper())
+        return mo
+
+    def readback(ctx, op, rn):
+        rows = ctx.q("SELECT ad_group.name, ad_group.status, ad_group.type, ad_group.cpc_bid_micros FROM ad_group "
+                     "WHERE ad_group.resource_name = '%s'" % gaql_escape(rn)) if rn else []
+        if not rows:
+            return {"found": False}
+        r = rows[0]
+        return {"found": True, "name": r["ad_group.name"], "status": r["ad_group.status"],
+                "cpc_bid_micros": r["ad_group.cpc_bid_micros"]}
+
+    def expected(op):
+        e = {"found": True, "name": op["name"], "status": "PAUSED"}
+        if "cpc_bid" in op:
+            e["cpc_bid_micros"] = micros(op["cpc_bid"])
+        return e
+
+    def describe(op, before):
+        bid = f", default CPC {float(op['cpc_bid']):.2f}" if "cpc_bid" in op else ""
+        aud = f", audiences {op['audience_mode'].lower()}" if op.get("audience_mode") else ""
+        return (_parent_label(op, "campaign", before), "ad group", "(absent)",
+                f"PAUSED Search ad group '{op['name']}' (ref {op['ref']}){bid}{aud}")
+
+    def undo(op, before):
+        return None, f"ad group '{op['name']}' was created PAUSED; if not wanted, remove it by hand (this tool never removes)"
+
+    def shown(op, after):
+        return f"{after['status']} '{after['name']}'" if after.get("found") else "MISSING"
+
+    return dict(allowed=lambda op: {"ref", "name", "campaign_id", "campaign_ref", "cpc_bid", "audience_mode", "status"},
+                validate=validate, read=read, build=build, expected=expected, describe=describe, undo=undo,
+                readback=readback, shown=shown)
+
+
+# ------------------------------------------------------------------ rsa_create
+def _assets(op, key, lo, hi, limit, pins):
+    from gads_editor import width
+    items = op.get(key)
+    if not isinstance(items, list) or not lo <= len(items) <= hi:
+        raise PlanError(f"rsa_create: '{key}' must be a list of {lo} to {hi} texts")
+    out, seen = [], set()
+    for n, it in enumerate(items, 1):
+        text, pin = (it, None) if isinstance(it, str) else ((it or {}).get("text"), (it or {}).get("pin"))
+        if isinstance(it, dict) and set(it) - {"text", "pin"}:
+            raise PlanError(f"rsa_create: {key} {n} has unknown fields {sorted(set(it) - {'text', 'pin'})}")
+        if not isinstance(text, str) or not text.strip():
+            raise PlanError(f"rsa_create: {key} {n} is empty")
+        if width(text) > limit:
+            raise PlanError(f"rsa_create: {key} {n} is {width(text)} characters; the limit is {limit}")
+        if text.casefold() in seen:
+            raise PlanError(f"rsa_create: {key} {n} repeats an earlier text")
+        seen.add(text.casefold())
+        if pin is not None and str(pin).upper() not in pins:
+            raise PlanError(f"rsa_create: {key} {n} pin must be one of {', '.join(pins)}")
+        out.append((text, str(pin).upper() if pin else None))
+    return out
+
+
+def _h_rsa_create():
+    def validate(op):
+        _require(op, "final_url")
+        _parent(op, "ad_group")
+        if not str(op["final_url"]).lower().startswith(("http://", "https://")):
+            raise PlanError("rsa_create: 'final_url' must start with http:// or https://")
+        _assets(op, "headlines", 3, 15, 30, HEADLINE_PINS)
+        _assets(op, "descriptions", 2, 4, 90, DESCRIPTION_PINS)
+        from gads_editor import width
+        for p in ("path1", "path2"):
+            if p in op and (not isinstance(op[p], str) or width(op[p]) > 15 or " " in op[p]):
+                raise PlanError(f"rsa_create: '{p}' must be text of at most 15 characters without spaces")
+        if "path2" in op and "path1" not in op:
+            raise PlanError("rsa_create: 'path2' needs 'path1'")
+        _paused_only(op)
+
+    def read(ctx, op):
+        how, v = _parent(op, "ad_group")
+        if how == "ref":
+            return {"found": False, "parent_found": True}
+        ag = ctx.q(f"SELECT ad_group.id, ad_group.name FROM ad_group WHERE ad_group.id = {v} AND ad_group.status != 'REMOVED'")
+        if not ag:
+            return {"found": False, "parent_found": False}
+        return {"found": False, "parent_found": True, "parent": ag[0]["ad_group.name"]}
+
+    def build(ctx, op, before):
+        if not before.get("parent_found"):
+            raise RefusedError(f"rsa_create: ad group {op.get('ad_group_id')} not found")
+        cl = ctx.client
+        mo = cl.get_type("MutateOperation")
+        a = mo.ad_group_ad_operation.create
+        a.ad_group = _parent_resource(ctx, op, "ad_group")
+        a.status = cl.enums.AdGroupAdStatusEnum.PAUSED
+        a.ad.final_urls.append(op["final_url"])
+        for key, target in (("headlines", a.ad.responsive_search_ad.headlines),
+                            ("descriptions", a.ad.responsive_search_ad.descriptions)):
+            lo, hi, lim, pins = (3, 15, 30, HEADLINE_PINS) if key == "headlines" else (2, 4, 90, DESCRIPTION_PINS)
+            for text, pin in _assets(op, key, lo, hi, lim, pins):
+                t = cl.get_type("AdTextAsset")
+                t.text = text
+                if pin:
+                    t.pinned_field = cl.enums.ServedAssetFieldTypeEnum[pin]
+                target.append(t)
+        if op.get("path1"):
+            a.ad.responsive_search_ad.path1 = op["path1"]
+        if op.get("path2"):
+            a.ad.responsive_search_ad.path2 = op["path2"]
+        return mo
+
+    def readback(ctx, op, rn):
+        rows = ctx.q("SELECT ad_group_ad.status, ad_group_ad.ad.type, ad_group_ad.ad.final_urls, "
+                     "ad_group_ad.policy_summary.approval_status FROM ad_group_ad "
+                     "WHERE ad_group_ad.resource_name = '%s'" % gaql_escape(rn)) if rn else []
+        if not rows:
+            return {"found": False}
+        r = rows[0]
+        return {"found": True, "status": r["ad_group_ad.status"], "type": r["ad_group_ad.ad.type"],
+                "final_urls": list(r["ad_group_ad.ad.final_urls"] or []),
+                "approval": r.get("ad_group_ad.policy_summary.approval_status")}
+
+    def describe(op, before):
+        h = len(op["headlines"]); d = len(op["descriptions"])
+        path = "/".join(p for p in (op.get("path1"), op.get("path2")) if p)
+        return (_parent_label(op, "ad_group", before), "responsive search ad", "(absent)",
+                f"PAUSED RSA -> {op['final_url']}{(' /' + path) if path else ''}; {h} headlines, {d} descriptions: "
+                + " | ".join(t for t, _ in _assets(op, "headlines", 3, 15, 30, HEADLINE_PINS))
+                + " || " + " | ".join(t for t, _ in _assets(op, "descriptions", 2, 4, 90, DESCRIPTION_PINS)))
+
+    def undo(op, before):
+        return None, "the new ad was created PAUSED; if not wanted, remove it by hand (this tool never removes)"
+
+    def shown(op, after):
+        return (f"{after['status']} {after['type']} (policy review: {after.get('approval')})"
+                if after.get("found") else "MISSING")
+
+    return dict(allowed=lambda op: {"ad_group_id", "ad_group_ref", "final_url", "headlines", "descriptions",
+                                    "path1", "path2", "status"},
+                validate=validate, read=read, build=build,
+                expected=lambda op: {"found": True, "status": "PAUSED", "type": "RESPONSIVE_SEARCH_AD",
+                                     "final_urls": [op["final_url"]]},
+                describe=describe, undo=undo, readback=readback, shown=shown)
+
+
+# ------------------------------------------------------------------ campaign_bidding (existing campaign)
+def _h_campaign_bidding():
+    def validate(op):
+        _require(op, "campaign_id", "bidding_strategy")
+        _id(op, "campaign_id")
+        validate_bidding(op)
+
+    def read(ctx, op):
+        rows = ctx.q(f"SELECT campaign.id, campaign.name, campaign.status, {BIDDING_FIELDS} FROM campaign "
+                     f"WHERE campaign.id = {_id(op, 'campaign_id')}")
+        if not rows:
+            return {"found": False}
+        r = rows[0]
+        if r.get("campaign.bidding_strategy"):
+            raise RefusedError(f"campaign {op['campaign_id']}: uses a portfolio bid strategy shared with other "
+                               "campaigns; this tool changes only the campaign's own strategy")
+        return {"found": True, "name": r["campaign.name"], "bidding": read_bidding(r)}
+
+    def build(ctx, op, before):
+        mo = ctx.client.get_type("MutateOperation")
+        u = mo.campaign_operation.update
+        u.resource_name = f"customers/{ctx.cid}/campaigns/{_id(op, 'campaign_id')}"
+        _mask(mo.campaign_operation.update_mask, *apply_bidding(ctx.client, u, want_bidding(op)))
+        return mo
+
+    def describe(op, before):
+        return (f"campaign {op['campaign_id']} {before.get('name') or ''}".strip(), "bidding",
+                bidding_text(before["bidding"]), bidding_text(want_bidding(op)))
+
+    def undo(op, before):
+        b = before["bidding"]
+        if b.get("unsupported"):
+            return None, f"campaign {op['campaign_id']}: the old strategy {b['strategy']} cannot be restored by this tool; set it by hand"
+        u = {"kind": "campaign_bidding", "campaign_id": op["campaign_id"], "bidding_strategy": b["strategy"]}
+        if b.get("cpc_cap_micros"):
+            u["cpc_cap"] = b["cpc_cap_micros"] / 1_000_000
+        if b.get("target_cpa_micros"):
+            u["target_cpa"] = b["target_cpa_micros"] / 1_000_000
+        if b.get("target_roas"):
+            u["target_roas"] = b["target_roas"]
+        return u, None
+
+    def shown(op, after):
+        return bidding_text(after["bidding"]) if after.get("found") else "MISSING"
+
+    return dict(allowed=lambda op: {"campaign_id"} | BIDDING_KEYS, validate=validate, read=read, build=build,
+                expected=lambda op: {"bidding": want_bidding(op)}, describe=describe, undo=undo, shown=shown,
+                note="bidding change: Smart Bidding may restart learning (1-2 weeks); offer an experiment")
+
+
+# ------------------------------------------------------------------ rename
+RENAME = {"campaign": ("campaign", "campaigns", "campaign_operation"),
+          "ad_group": ("ad_group", "adGroups", "ad_group_operation")}
+
+
+def _h_rename():
+    def validate(op):
+        _require(op, "entity", "name")
+        ent = op["entity"]
+        if ent not in RENAME:
+            raise PlanError("rename: 'entity' must be campaign or ad_group")
+        _require(op, f"{ent}_id"); _id(op, f"{ent}_id")
+        _name(op)
+
+    def read(ctx, op):
+        ent = op["entity"]
+        res = RENAME[ent][0]
+        extra = "" if ent == "campaign" else ", campaign.id"
+        rows = ctx.q(f"SELECT {res}.id, {res}.name{extra} FROM {res} WHERE {res}.id = {_id(op, ent + '_id')}")
+        if not rows:
+            return {"found": False}
+        scope = "" if ent == "campaign" else f"campaign.id = {rows[0]['campaign.id']} AND "
+        taken = ctx.q(f"SELECT {res}.id FROM {res} WHERE {scope}{res}.name = '%s' AND {res}.status != 'REMOVED'"
+                      % gaql_escape(op["name"]))
+        return {"found": True, "name": rows[0][f"{res}.name"],
+                "name_taken": any(str(t[f"{res}.id"]) != str(op[ent + "_id"]) for t in taken)}
+
+    def build(ctx, op, before):
+        if before.get("name_taken"):
+            raise RefusedError(f"rename: the name {op['name']!r} is already used")
+        ent = op["entity"]
+        _, coll, field = RENAME[ent]
+        mo = ctx.client.get_type("MutateOperation")
+        u = getattr(mo, field).update
+        u.resource_name = f"customers/{ctx.cid}/{coll}/{_id(op, ent + '_id')}"
+        u.name = op["name"]
+        _mask(getattr(mo, field).update_mask, "name")
+        return mo
+
+    def undo(op, before):
+        u = dict(op); u["name"] = before["name"]
+        return u, None
+
+    return dict(allowed=lambda op: {"entity", "name", f"{op.get('entity')}_id"}, validate=validate, read=read,
+                build=build, expected=lambda op: {"name": op["name"]},
+                describe=lambda op, b: (f"{op['entity'].replace('_', ' ')} {op[op['entity'] + '_id']}", "name",
+                                        b["name"], op["name"]),
+                undo=undo, shown=lambda op, a: a.get("name") if a.get("found") else "MISSING")
+
+
+# ------------------------------------------------------------------ conversion goals
+GOAL_NOTE = "conversion goals change what Smart Bidding optimises for and what the Conversions column counts"
+
+
+GOAL_CATEGORIES = ("DEFAULT", "PAGE_VIEW", "PURCHASE", "SIGNUP", "DOWNLOAD", "ADD_TO_CART", "BEGIN_CHECKOUT",
+                   "SUBSCRIBE_PAID", "PHONE_CALL_LEAD", "IMPORTED_LEAD", "SUBMIT_LEAD_FORM", "BOOK_APPOINTMENT",
+                   "REQUEST_QUOTE", "GET_DIRECTIONS", "OUTBOUND_CLICK", "CONTACT", "ENGAGEMENT", "STORE_VISIT",
+                   "STORE_SALE", "QUALIFIED_LEAD", "CONVERTED_LEAD", "YOUTUBE_FOLLOW_ON_VIEWS", "MESSAGE_LEAD",
+                   "IN_APP_AD_REVENUE")
+GOAL_ORIGINS = ("WEBSITE", "GOOGLE_HOSTED", "APP", "CALL_FROM_ADS", "STORE", "YOUTUBE_HOSTED", "LOCAL_SERVICES_ADS")
+
+
+def _goal_part(op, key):
+    allowed = GOAL_CATEGORIES if key == "category" else GOAL_ORIGINS
+    return _choice(op, key, allowed)
+
+
+def _h_conversion_action_primary():
+    def validate(op):
+        _require(op, "conversion_action_id"); _id(op, "conversion_action_id"); _bool(op, "primary")
+
+    def read(ctx, op):
+        rows = ctx.q("SELECT conversion_action.id, conversion_action.name, conversion_action.category, "
+                     "conversion_action.origin, conversion_action.status, conversion_action.primary_for_goal "
+                     f"FROM conversion_action WHERE conversion_action.id = {_id(op, 'conversion_action_id')}")
+        if not rows:
+            return {"found": False}
+        r = rows[0]
+        return {"found": True, "name": r["conversion_action.name"], "category": r["conversion_action.category"],
+                "origin": r["conversion_action.origin"], "status": r["conversion_action.status"],
+                "primary": bool(r["conversion_action.primary_for_goal"])}
+
+    def build(ctx, op, before):
+        mo = ctx.client.get_type("MutateOperation")
+        u = mo.conversion_action_operation.update
+        u.resource_name = f"customers/{ctx.cid}/conversionActions/{_id(op, 'conversion_action_id')}"
+        u.primary_for_goal = op["primary"]
+        _mask(mo.conversion_action_operation.update_mask, "primary_for_goal")
+        return mo
+
+    def pv(v):
+        return "primary" if v else "secondary"
+
+    def undo(op, before):
+        u = dict(op); u["primary"] = before["primary"]
+        return u, None
+
+    return dict(allowed=lambda op: {"conversion_action_id", "primary"}, validate=validate, read=read, build=build,
+                expected=lambda op: {"primary": op["primary"]},
+                describe=lambda op, b: (f"conversion action {op['conversion_action_id']} {b.get('name') or ''} "
+                                        f"({b.get('category')}/{b.get('origin')})".strip(), "goal role",
+                                        pv(b["primary"]), pv(op["primary"])),
+                undo=undo, shown=lambda op, a: pv(a["primary"]) if a.get("found") else "MISSING", note=GOAL_NOTE)
+
+
+def _goal_handler(kind, level):
+    """level 'account' -> CustomerConversionGoal; 'campaign' -> CampaignConversionGoal. `biddable` true means the
+    category/origin goal is used for bidding (shown as 'bid on'), false means it is not ('report only')."""
+    res = "customer_conversion_goal" if level == "account" else "campaign_conversion_goal"
+    keys = {"category", "origin", "biddable"} | ({"campaign_id"} if level == "campaign" else set())
+
+    def validate(op):
+        _require(op, "category", "origin")
+        _goal_part(op, "category"); _goal_part(op, "origin"); _bool(op, "biddable")
+        if level == "campaign":
+            _require(op, "campaign_id"); _id(op, "campaign_id")
+
+    def read(ctx, op):
+        where = (f" WHERE {res}.campaign = 'customers/{ctx.cid}/campaigns/{_id(op, 'campaign_id')}'"
+                 if level == "campaign" else "")
+        rows = ctx.q(f"SELECT {res}.category, {res}.origin, {res}.biddable FROM {res}{where}")
+        cat, org = op["category"].upper(), op["origin"].upper()
+        hit = next((r for r in rows if r[f"{res}.category"] == cat and r[f"{res}.origin"] == org), None)
+        if not hit:
+            return {"found": False}
+        return {"found": True, "biddable": bool(hit[f"{res}.biddable"])}
+
+    def build(ctx, op, before):
+        mo = ctx.client.get_type("MutateOperation")
+        field = f"{res}_operation"
+        u = getattr(mo, field).update
+        key = f"{op['category'].upper()}~{op['origin'].upper()}"
+        u.resource_name = (f"customers/{ctx.cid}/customerConversionGoals/{key}" if level == "account" else
+                           f"customers/{ctx.cid}/campaignConversionGoals/{_id(op, 'campaign_id')}~{key}")
+        u.biddable = op["biddable"]
+        _mask(getattr(mo, field).update_mask, "biddable")
+        return mo
+
+    def bv(v):
+        return "bid on (in Conversions)" if v else "report only"
+
+    def undo(op, before):
+        u = dict(op); u["biddable"] = before["biddable"]
+        return u, None
+
+    where = (lambda op: "account default goals") if level == "account" else (lambda op: f"campaign {op['campaign_id']} goals")
+    return dict(allowed=lambda op: keys, validate=validate, read=read, build=build,
+                expected=lambda op: {"biddable": op["biddable"]},
+                describe=lambda op, b: (f"{where(op)}: {op['category'].upper()}/{op['origin'].upper()}", "biddable",
+                                        bv(b["biddable"]), bv(op["biddable"])),
+                undo=undo, shown=lambda op, a: bv(a["biddable"]) if a.get("found") else "MISSING", note=GOAL_NOTE)
+
+
+def _h_campaign_goal_level():
+    def validate(op):
+        _require(op, "campaign_id", "level"); _id(op, "campaign_id"); _choice(op, "level", ("CUSTOMER", "CAMPAIGN"))
+
+    def read(ctx, op):
+        rows = ctx.q("SELECT conversion_goal_campaign_config.goal_config_level FROM conversion_goal_campaign_config "
+                     f"WHERE conversion_goal_campaign_config.campaign = "
+                     f"'customers/{ctx.cid}/campaigns/{_id(op, 'campaign_id')}'")
+        if not rows:
+            return {"found": False}
+        return {"found": True, "level": rows[0]["conversion_goal_campaign_config.goal_config_level"]}
+
+    def build(ctx, op, before):
+        mo = ctx.client.get_type("MutateOperation")
+        u = mo.conversion_goal_campaign_config_operation.update
+        u.resource_name = f"customers/{ctx.cid}/conversionGoalCampaignConfigs/{_id(op, 'campaign_id')}"
+        u.goal_config_level = ctx.client.enums.GoalConfigLevelEnum[op["level"].upper()]
+        _mask(mo.conversion_goal_campaign_config_operation.update_mask, "goal_config_level")
+        return mo
+
+    def lv(v):
+        return {"CUSTOMER": "account default goals", "CAMPAIGN": "campaign-specific goals"}.get(v, v)
+
+    def undo(op, before):
+        u = dict(op); u["level"] = before["level"]
+        return u, None
+
+    return dict(allowed=lambda op: {"campaign_id", "level"}, validate=validate, read=read, build=build,
+                expected=lambda op: {"level": op["level"].upper()},
+                describe=lambda op, b: (f"campaign {op['campaign_id']}", "goal setting",
+                                        lv(b["level"]), lv(op["level"].upper())),
+                undo=undo, shown=lambda op, a: lv(a["level"]) if a.get("found") else "MISSING", note=GOAL_NOTE)
+
+
+# ------------------------------------------------------------------ audiences (Search: observation / targeting)
+def _audience_parent_entity(op):
+    lvl = op.get("level")
+    if lvl not in ("campaign", "ad_group"):
+        raise PlanError(f"{op['kind']}: 'level' must be campaign or ad_group")
+    return lvl
+
+
+def _h_audience_add():
+    def validate(op):
+        _require(op, "level", "audience_type", "audience_id")
+        ent = _audience_parent_entity(op)
+        _parent(op, ent)
+        if op["audience_type"] not in AUDIENCE_TYPES:
+            raise PlanError(f"audience_add: 'audience_type' must be one of {', '.join(AUDIENCE_TYPES)}")
+        _id(op, "audience_id")
+        _paused_only(op)
+
+    def allowed(op):
+        ent = op.get("level") if op.get("level") in ("campaign", "ad_group") else "ad_group"
+        return {"level", "audience_type", "audience_id", f"{ent}_id", f"{ent}_ref", "status"}
+
+    def _res(ctx, op):
+        _, _, coll, _ = AUDIENCE_TYPES[op["audience_type"]]
+        return f"customers/{ctx.cid}/{coll}/{_id(op, 'audience_id')}"
+
+    def read(ctx, op):
+        ent = op["level"]
+        how, v = _parent(op, ent)
+        if how == "ref":
+            return {"found": False, "parent_found": True}
+        crit = "campaign_criterion" if ent == "campaign" else "ad_group_criterion"
+        parent = ctx.q(f"SELECT {ent}.id, {ent}.name FROM {ent} WHERE {ent}.id = {v}")
+        if not parent:
+            return {"found": False, "parent_found": False}
+        field, sub, coll, ctype = AUDIENCE_TYPES[op["audience_type"]]
+        rows = ctx.q(f"SELECT {crit}.criterion_id, {crit}.{field}.{sub} FROM {crit} WHERE {ent}.id = {v} "
+                     f"AND {crit}.type = {ctype} AND {crit}.negative = FALSE"
+                     + (f" AND {crit}.status != 'REMOVED'" if ent == "ad_group" else ""))
+        want = f"/{coll}/{_id(op, 'audience_id')}"
+        dup = any(str(r.get(f"{crit}.{field}.{sub}") or "").endswith(want) for r in rows)
+        return {"found": dup, "parent_found": True, "parent": parent[0][f"{ent}.name"]}
+
+    def build(ctx, op, before):
+        if not before.get("parent_found"):
+            raise RefusedError(f"audience_add: {op['level']} not found")
+        if before.get("found"):
+            raise RefusedError(f"audience_add: {op['audience_type']} {op['audience_id']} is already on this {op['level']}")
+        mo = ctx.client.get_type("MutateOperation")
+        field, sub, _, _ = AUDIENCE_TYPES[op["audience_type"]]
+        if op["level"] == "campaign":
+            c = mo.campaign_criterion_operation.create
+            c.campaign = _parent_resource(ctx, op, "campaign")
+        else:
+            c = mo.ad_group_criterion_operation.create
+            c.ad_group = _parent_resource(ctx, op, "ad_group")
+            c.status = ctx.client.enums.AdGroupCriterionStatusEnum.PAUSED
+        setattr(getattr(c, field), sub, _res(ctx, op))
+        return mo
+
+    def readback(ctx, op, rn):
+        crit = "campaign_criterion" if op["level"] == "campaign" else "ad_group_criterion"
+        st = f", {crit}.status" if crit == "ad_group_criterion" else ""
+        rows = ctx.q(f"SELECT {crit}.criterion_id{st} FROM {crit} WHERE {crit}.resource_name = '%s'"
+                     % gaql_escape(rn)) if rn else []
+        if not rows:
+            return {"found": False}
+        return {"found": True, "status": rows[0].get(f"{crit}.status")}
+
+    def expected(op):
+        return {"found": True, "status": "PAUSED"} if op["level"] == "ad_group" else {"found": True}
+
+    def describe(op, before):
+        st = " PAUSED" if op["level"] == "ad_group" else ""
+        return (_parent_label(op, op["level"], before), "audience", "(absent)",
+                f"{op['audience_type']} {op['audience_id']}{st} (mode: the {op['level'].replace('_', ' ')}'s audience "
+                "setting, observation unless set to targeting)")
+
+    def undo(op, before):
+        return None, (f"remove {op['audience_type']} {op['audience_id']} from {op['level']} by hand if not wanted "
+                      "(this tool never removes)")
+
+    def shown(op, after):
+        return ("present" + (f" {after['status']}" if after.get("status") else "")) if after.get("found") else "MISSING"
+
+    return dict(allowed=allowed, validate=validate, read=read, build=build, expected=expected, describe=describe,
+                undo=undo, readback=readback, shown=shown)
+
+
+def _h_audience_mode():
+    def validate(op):
+        _require(op, "level", "mode")
+        ent = _audience_parent_entity(op)
+        _require(op, f"{ent}_id"); _id(op, f"{ent}_id")
+        _choice(op, "mode", AUDIENCE_MODES)
+
+    def read(ctx, op):
+        ent = op["level"]
+        rows = ctx.q(f"SELECT {ent}.id, {ent}.name, {ent}.targeting_setting.target_restrictions FROM {ent} "
+                     f"WHERE {ent}.id = {_id(op, ent + '_id')}")
+        if not rows:
+            return {"found": False}
+        cur = rows[0].get(f"{ent}.targeting_setting.target_restrictions") or []
+        cur = [{"targeting_dimension": r.get("targeting_dimension"), "bid_only": bool(r.get("bid_only", False))}
+               for r in cur]
+        return {"found": True, "name": rows[0][f"{ent}.name"], "restrictions": cur, "mode": audience_mode_of(cur)}
+
+    def build(ctx, op, before):
+        ent = op["level"]
+        field = "campaign_operation" if ent == "campaign" else "ad_group_operation"
+        mo = ctx.client.get_type("MutateOperation")
+        u = getattr(mo, field).update
+        u.resource_name = f"customers/{ctx.cid}/{'campaigns' if ent == 'campaign' else 'adGroups'}/{_id(op, ent + '_id')}"
+        _audience_restrictions(ctx.client, u, before["restrictions"], op["mode"].upper())
+        _mask(getattr(mo, field).update_mask, "targeting_setting.target_restrictions")
+        return mo
+
+    def undo(op, before):
+        if before["mode"] is None:
+            return None, f"{op['level']} {op[op['level'] + '_id']}: audience setting was not set before; set it back by hand if needed"
+        u = dict(op); u["mode"] = before["mode"]
+        return u, None
+
+    def mv(v):
+        return {"OBSERVATION": "observation (bid only)", "TARGETING": "targeting (only these audiences see ads)",
+                None: "not set"}[v]
+
+    return dict(allowed=lambda op: {"level", "mode", f"{op.get('level')}_id"}, validate=validate, read=read,
+                build=build, expected=lambda op: {"mode": op["mode"].upper()},
+                describe=lambda op, b: (f"{op['level'].replace('_', ' ')} {op[op['level'] + '_id']} {b.get('name') or ''}".strip(),
+                                        "audience setting", mv(b["mode"]), mv(op["mode"].upper())),
+                undo=undo, shown=lambda op, a: mv(a["mode"]) if a.get("found") else "MISSING",
+                note="TARGETING narrows who can see the ads to the listed audiences")
+
+
+def _h_audience_status():
+    q = ("SELECT ad_group.id, campaign.id, ad_group_criterion.criterion_id, ad_group_criterion.type, "
+         "ad_group_criterion.status FROM ad_group_criterion WHERE ad_group.id = {ag} "
+         "AND ad_group_criterion.criterion_id = {cr}")
+
+    def validate(op):
+        _require(op, "ad_group_id", "criterion_id", "status")
+        _id(op, "ad_group_id"); _id(op, "criterion_id"); _status(op)
+
+    def read(ctx, op):
+        rows = ctx.q(q.format(ag=_id(op, "ad_group_id"), cr=_id(op, "criterion_id")))
+        if not rows:
+            return {"found": False}
+        r = rows[0]
+        if r["ad_group_criterion.type"] not in ("USER_LIST", "USER_INTEREST", "CUSTOM_AUDIENCE"):
+            raise RefusedError(f"audience_status: criterion {op['criterion_id']} is a {r['ad_group_criterion.type']}, "
+                               "not an audience (keywords use keyword_status)")
+        b = {"found": True, "type": r["ad_group_criterion.type"], "status": r["ad_group_criterion.status"]}
+        if _status(op) == "ENABLED":
+            b["enable_impact"] = enable_impact(ctx, r["campaign.id"])
+        return b
+
+    def build(ctx, op, before):
+        mo = ctx.client.get_type("MutateOperation")
+        o = mo.ad_group_criterion_operation
+        o.update.resource_name = f"customers/{ctx.cid}/adGroupCriteria/{_id(op, 'ad_group_id')}~{_id(op, 'criterion_id')}"
+        o.update.status = ctx.client.enums.AdGroupCriterionStatusEnum[_status(op)]
+        _mask(o.update_mask, "status")
+        return mo
+
+    def undo(op, before):
+        u = dict(op); u["status"] = before["status"]
+        return u, None
+
+    return dict(allowed=lambda op: {"ad_group_id", "criterion_id", "status"}, validate=validate, read=read,
+                build=build, expected=lambda op: {"status": _status(op)},
+                describe=lambda op, b: (f"audience {b.get('type')} {op['criterion_id']} (ad group {op['ad_group_id']})",
+                                        "status", b["status"], _status(op)), undo=undo)
+
+
 KINDS = {
     "campaign_status": _status_handler(
         "campaign", "campaign_id",
@@ -521,8 +1583,29 @@ KINDS = {
     "negative_keyword_add": _h_negative_add(),
     "shared_negative_add": _h_shared_negative(),
     "ad_status": _h_ad_status(),
+    "audience_status": _h_audience_status(),
+    "campaign_create": _h_campaign_create(),
+    "ad_group_create": _h_ad_group_create(),
+    "rsa_create": _h_rsa_create(),
+    "audience_add": _h_audience_add(),
+    "campaign_bidding": _h_campaign_bidding(),
+    "audience_mode": _h_audience_mode(),
+    "rename": _h_rename(),
+    "conversion_action_primary": _h_conversion_action_primary(),
+    "account_goal_biddable": _goal_handler("account_goal_biddable", "account"),
+    "campaign_goal_biddable": _goal_handler("campaign_goal_biddable", "campaign"),
+    "campaign_goal_level": _h_campaign_goal_level(),
 }
-CREATE_KINDS = ("keyword_add", "negative_keyword_add", "shared_negative_add")
+CREATE_KINDS = ("keyword_add", "negative_keyword_add", "shared_negative_add", "campaign_create", "ad_group_create",
+                "rsa_create", "audience_add")
+STATUS_KINDS = ("campaign_status", "ad_group_status", "keyword_status", "ad_status", "audience_status")
+REF_KINDS = {"campaign_create": "campaign", "ad_group_create": "ad_group"}  # kinds that define a `ref`
+# Plan kinds. "changes" (also when plan_kind is absent): at most 25 operations, nothing may be ENABLED.
+# "campaign_build": ONE new campaign tree (one campaign_create first, everything else hangs off its refs),
+#   at most BUILD_MAX_OPS operations, one atomic request. "enable": only *_status ENABLED operations; executed only
+#   on the owner's explicit command; the preview states the maximum monthly spend.
+PLAN_KINDS = ("changes", "campaign_build", "enable")
+BUILD_MAX_OPS = 200
 
 
 # ---------------------------------------------------------------------------
@@ -540,11 +1623,21 @@ def load_plan(path):
     return plan
 
 
+def plan_kind(plan):
+    return plan.get("plan_kind", "changes")
+
+
 def validate_plan(plan, customer_id=None):
     ops = plan.get("operations") if isinstance(plan, dict) else None
     if not isinstance(ops, list) or not ops:
         raise PlanError("plan needs a non-empty 'operations' list")
-    if len(ops) > MAX_OPS:
+    pk = plan_kind(plan)
+    if pk not in PLAN_KINDS:
+        raise PlanError(f"plan_kind must be one of {', '.join(PLAN_KINDS)} (absent = changes), got {pk!r}")
+    if pk == "campaign_build" and len(ops) > BUILD_MAX_OPS:
+        raise PlanError(f"campaign-build plan has {len(ops)} operations; the limit for one campaign tree is "
+                        f"{BUILD_MAX_OPS}. Build fewer ad groups now and add the rest in later plans")
+    if pk != "campaign_build" and len(ops) > MAX_OPS:
         raise PlanError(f"plan has {len(ops)} operations; the limit is {MAX_OPS}. Split it into separately approved plans")
     if customer_id and plan.get("customer_id") and "".join(c for c in str(plan["customer_id"]) if c.isdigit()) != customer_id:
         raise PlanError("plan customer_id differs from the configured account; this CLI writes only to the configured customer")
@@ -567,6 +1660,55 @@ def validate_plan(plan, customer_id=None):
                                 f"{sorted(set(KINDS[kind]['allowed'](op)) | {'kind'})}{hint}")
         except PlanError as e:
             raise PlanError(f"operation {i}: {e}")
+    _validate_plan_kind(pk, ops)
+    _validate_refs(ops)
+
+
+def _is_enable(op):
+    return op["kind"] in STATUS_KINDS and str(op.get("status")).upper() == "ENABLED"
+
+
+def _validate_plan_kind(pk, ops):
+    for i, op in enumerate(ops, 1):
+        if pk == "enable" and not _is_enable(op):
+            raise PlanError(f"operation {i}: an enable plan holds only status ENABLED operations "
+                            f"({', '.join(STATUS_KINDS)}); never mix it with other changes")
+        if pk != "enable" and _is_enable(op):
+            raise PlanError(f"operation {i}: enabling is owner-only. Put it in its own plan with "
+                            "\"plan_kind\": \"enable\"; that plan is executed only on the owner's explicit command")
+        if op["kind"] == "campaign_create" and pk != "campaign_build":
+            raise PlanError(f"operation {i}: campaign_create needs \"plan_kind\": \"campaign_build\"")
+    if pk == "campaign_build":
+        if ops[0]["kind"] != "campaign_create" or sum(op["kind"] == "campaign_create" for op in ops) != 1:
+            raise PlanError("a campaign-build plan starts with exactly one campaign_create and holds no other")
+        for i, op in enumerate(ops[1:], 2):
+            uses_ref = any(op.get(f"{e}_ref") not in (None, "") for e in ("campaign", "ad_group"))
+            if op["kind"] not in CREATE_KINDS or op["kind"] == "shared_negative_add" or not uses_ref:
+                raise PlanError(f"operation {i}: a campaign-build plan holds only the new campaign's tree (creates "
+                                "under its campaign_ref / ad_group_ref); changes to existing entities go in a separate plan")
+
+
+def _validate_refs(ops):
+    """Refs are defined by campaign_create / ad_group_create, unique, and used only after their definition and
+    for the right entity. Keywords and negatives under a new parent must not repeat inside the plan."""
+    defined, seen = {}, set()
+    for i, op in enumerate(ops, 1):
+        for ent in ("campaign", "ad_group"):
+            r = op.get(f"{ent}_ref")
+            if r not in (None, "") and defined.get(str(r)) != ent:
+                raise PlanError(f"operation {i}: {ent}_ref {r!r} is not a {ent.replace('_', ' ')} created earlier in this plan")
+        if op["kind"] in ("keyword_add", "negative_keyword_add"):
+            parent = op.get("ad_group_ref") or op.get("campaign_ref")
+            if parent:
+                key = (op["kind"], str(parent), norm_text(op["text"]), _match(op))
+                if key in seen:
+                    raise PlanError(f"operation {i}: '{op['text']}' [{_match(op)}] repeats under the same new parent")
+                seen.add(key)
+        if op["kind"] in REF_KINDS:
+            r = str(op["ref"])
+            if r in defined:
+                raise PlanError(f"operation {i}: ref {r!r} is defined twice")
+            defined[r] = REF_KINDS[op["kind"]]
 
 
 def plan_hash(customer_id, plan, before):
@@ -585,8 +1727,35 @@ def read_before(ctx, plan):
     return before
 
 
+def _uses_ref(op):
+    return any(op.get(f"{e}_ref") not in (None, "") for e in ("campaign", "ad_group"))
+
+
+def read_after(ctx, plan, resources, spans):
+    """Read-back after execute. New entities (and creates under a new parent) are read by the resource name Google
+    returned; everything else is re-read the same way as before the change."""
+    after = []
+    for op, (_, _, prim) in zip(plan["operations"], spans):
+        h = KINDS[op["kind"]]
+        if "readback" in h and (op["kind"] in ("campaign_create", "ad_group_create", "rsa_create", "audience_add")
+                                or _uses_ref(op)):
+            after.append(h["readback"](ctx, op, resources[prim] if prim < len(resources) else ""))
+        else:
+            after.append(h["read"](ctx, op))
+    return after
+
+
 def build_mutate_ops(ctx, plan, before):
-    return [KINDS[op["kind"]]["build"](ctx, op, b) for op, b in zip(plan["operations"], before)]
+    """All MutateOperations of the plan, in plan order (a create comes before anything that names it by ref).
+    ctx.spans[i] = (first index, count, index of the entity to read back) for plan operation i."""
+    ctx.refs, ctx.next_temp, ctx.spans = {}, -1, []
+    mops = []
+    for op, b in zip(plan["operations"], before):
+        built = KINDS[op["kind"]]["build"](ctx, op, b)
+        built = built if isinstance(built, list) else [built]
+        ctx.spans.append((len(mops), len(built), len(mops) + KINDS[op["kind"]].get("primary", 0)))
+        mops.extend(built)
+    return mops
 
 
 def describe_rows(plan, before):
@@ -624,13 +1793,48 @@ def monthly_unlocked_micros(before):
                if i.get("found") and i.get("budget_period") == "DAILY")
 
 
-def format_preview(plan, before, customer_id, h, currency=None):
+def check_enable_plan(plan, before):
+    """An enable plan must be able to state its monthly maximum: every campaign it touches has a readable DAILY budget."""
+    if plan_kind(plan) != "enable":
+        return
+    for i in enable_impacts(before):
+        if not i.get("found") or i.get("budget_period") != "DAILY":
+            raise RefusedError(f"enable plan: campaign {i['campaign_id']} has no readable DAILY budget, so the monthly "
+                               "maximum cannot be stated; the owner enables it by hand")
+
+
+def build_summary(plan, api_ops, cur):
+    ops = plan["operations"]
+    camp = ops[0]
+    count = {k: sum(op["kind"] == k for op in ops) for k in KINDS}
+    negs = count["negative_keyword_add"]
+    daily = micros(camp["daily_budget"])
+    return [f"CAMPAIGN BUILD PLAN: one new campaign tree '{camp['name']}': {count['ad_group_create']} ad groups, "
+            f"{count['keyword_add']} keywords, {negs} negatives, {count['rsa_create']} responsive search ads, "
+            f"{count['audience_add']} audiences.",
+            f"Size: {len(ops)} plan operations (a campaign-build plan may hold up to {BUILD_MAX_OPS}; other plans "
+            f"{MAX_OPS}), sent as {api_ops} API operations in ONE atomic request: all of it is created or none.",
+            "Everything is created PAUSED and spends nothing. It can spend only after a separate enable plan that the "
+            f"owner commands: then up to {daily * MONTH_DAYS / 1_000_000:.2f}{cur} a month "
+            f"(daily budget {daily / 1_000_000:.2f} x {MONTH_DAYS})."]
+
+
+def format_preview(plan, before, customer_id, h, currency=None, api_ops=None):
     rows = describe_rows(plan, before)
     head = [["#", "kind", "entity", "field", "BEFORE", "AFTER", "UNDO"]]
-    lines = [f"Account: customer {mask_id(customer_id)}  (all {len(rows)} operations listed below, none omitted)",
-             table(head + rows)]
-    d = monthly_delta_micros(plan, before)
+    pk = plan_kind(plan)
     cur = f" {currency}" if currency else ""
+    lines = [f"Account: customer {mask_id(customer_id)}  (all {len(rows)} operations listed below, none omitted)"]
+    if pk == "enable":
+        lines.append("ENABLE PLAN: this starts spending. Execute it ONLY on the owner's explicit command to enable "
+                     "(a general OK or an approval of another plan is not that command).")
+    if pk == "campaign_build":
+        lines.extend(build_summary(plan, api_ops if api_ops is not None else len(rows), cur))
+    lines.append(table(head + rows))
+    notes = sorted({KINDS[op["kind"]]["note"] for op in plan["operations"] if KINDS[op["kind"]].get("note")})
+    for n in notes:
+        lines.append(f"Note: {n}")
+    d = monthly_delta_micros(plan, before)
     if any(op["kind"] == "campaign_budget_amount" for op in plan["operations"]):
         lines.append(f"Estimated monthly spend effect of budget changes (delta x {MONTH_DAYS}): {d / 1_000_000:+.2f}{cur}")
     else:
@@ -651,6 +1855,8 @@ def format_preview(plan, before, customer_id, h, currency=None):
     if imps:
         lines.append(f"Max monthly spend unlocked by the enables in this plan: {monthly_unlocked_micros(before) / 1_000_000:.2f}{cur}")
     lines.append(f"planHash: {h}")
+    if pk == "enable":
+        lines.append("Owner approval for this planHash must be the owner's own command to enable, recorded in the task.")
     return "\n".join(lines)
 
 
@@ -668,34 +1874,42 @@ def _currency(ctx):
 
 
 def undo_plan(plan, before):
-    undo_ops, manual = [], []
+    """Undo of a plan. Re-enabling something is never mixed into it: those operations go to `enable_operations`,
+    which become a separate enable plan only on the owner's command."""
+    undo_ops, enable_ops, manual = [], [], []
     for op, b in zip(plan["operations"], before):
         u, m = KINDS[op["kind"]]["undo"](op, b)
         if u:
-            undo_ops.append(u)
+            (enable_ops if _is_enable(u) else undo_ops).append(u)
         if m:
             manual.append(m)
-    return {"description": "UNDO of: " + str(plan.get("description", "")), "operations": undo_ops,
-            "manual_steps": manual}
+    out = {"description": "UNDO of: " + str(plan.get("description", "")), "operations": undo_ops,
+           "manual_steps": manual}
+    if enable_ops:
+        out["enable_operations"] = enable_ops
+        manual.append("re-enabling is owner-only: `enable_operations` go into a separate plan with "
+                      "\"plan_kind\": \"enable\", executed only on the owner's explicit command")
+    return out
 
 
 def preview(ctx, plan_path, plan=None, out=print):
     plan = plan or load_plan(plan_path)
     validate_plan(plan, ctx.cid)
     before = read_before(ctx, plan)
+    check_enable_plan(plan, before)
     mops = build_mutate_ops(ctx, plan, before)
     # validate_only changes nothing, so a transient error may be retried here.
     with_backoff(lambda: ctx.ga.mutate(request={"customer_id": ctx.cid, "mutate_operations": mops,
                                                 "partial_failure": False, "validate_only": True},
                                        timeout=MUTATE_TIMEOUT))
     h = plan_hash(ctx.cid, plan, before)
-    text = format_preview(plan, before, ctx.cid, h, _currency(ctx))
+    text = format_preview(plan, before, ctx.cid, h, _currency(ctx), api_ops=len(mops))
     out(text)
     out("Google validate_only: OK (nothing was changed)")
     pp, _ = _paths(plan_path)
     with open(pp, "w", encoding="utf-8") as fh:
-        json.dump({"planHash": h, "customerId": ctx.cid, "plan": plan, "before": before,
-                   "validateOnly": "ok", "estimatedMonthlySpendDelta": monthly_delta_micros(plan, before) / 1_000_000,
+        json.dump({"planHash": h, "customerId": ctx.cid, "planKind": plan_kind(plan), "apiOperations": len(mops),
+                   "plan": plan, "before": before, "validateOnly": "ok", "estimatedMonthlySpendDelta": monthly_delta_micros(plan, before) / 1_000_000,
                    "maxMonthlySpendUnlocked": monthly_unlocked_micros(before) / 1_000_000},
                   fh, indent=2, ensure_ascii=False)
     out(f"wrote {pp}")
@@ -722,7 +1936,9 @@ def _result_resources(resp, n):
     for r in list(getattr(resp, "mutate_operation_responses", []) or [])[:n]:
         name = ""
         for attr in ("campaign_result", "campaign_budget_result", "ad_group_result", "ad_group_criterion_result",
-                     "campaign_criterion_result", "shared_criterion_result", "ad_group_ad_result"):
+                     "campaign_criterion_result", "shared_criterion_result", "ad_group_ad_result",
+                     "conversion_action_result", "customer_conversion_goal_result", "campaign_conversion_goal_result",
+                     "conversion_goal_campaign_config_result"):
             sub = getattr(r, attr, None)
             rn = getattr(sub, "resource_name", "") if sub is not None else ""
             if isinstance(rn, str) and rn:
@@ -768,7 +1984,9 @@ def execute(ctx, plan_path, approved_hash, out=print):
         raise RefusedError("approved hash does not match the current plan + live state. "
                            f"Approved {approved_hash[:12]}..., now {h[:12]}.... Cause: {_drift_report(plan_path, plan, before)}. "
                            "Run a new preview and get a new approval.")
+    check_enable_plan(plan, before)
     mops = build_mutate_ops(ctx, plan, before)
+    spans = list(ctx.spans)
     _, up = _paths(plan_path)
     undo = undo_plan(plan, before)
     undo.update({"state": "executing", "planHash": h})
@@ -789,7 +2007,7 @@ def execute(ctx, plan_path, approved_hash, out=print):
                                       f"{mask_text(str(exc))[:200]})", request_id=rid)
     resources = _result_resources(resp, len(mops))
     try:
-        after = read_before(ctx, plan)  # re-read every changed entity
+        after = read_after(ctx, plan, resources, spans)  # re-read every changed entity
     except Exception as exc:  # noqa: BLE001
         _state_unknown(out, undo, up, "the mutate call returned success but the read-back failed "
                                       f"({type(exc).__name__}: {mask_text(str(exc))[:200]})", resources)
@@ -805,11 +2023,13 @@ def execute(ctx, plan_path, approved_hash, out=print):
         else:
             shown = a.get("status") if field == "status" else (money(a.get("amount_micros")) if field == "daily budget"
                     else (money(a.get("cpc_bid_micros")) if field == "cpc bid" else ("present" if a.get("found") else "MISSING")))
+        prim = spans[i - 1][2]
         rows.append([str(i), ent, field, str(was), str(will), str(shown), "verified" if ok else "MISMATCH",
-                     mask_text(resources[i - 1]) if i - 1 < len(resources) else ""])
+                     mask_text(resources[prim]) if prim < len(resources) else ""])
     out(table([["#", "entity", "field", "BEFORE", "APPROVED", "AFTER (read back)", "state", "resource"]] + rows))
     undo.update({"state": "applied" if ok_all else "applied, READBACK MISMATCH", "applied_resources": resources,
-                 "created_resources": [r for op, r in zip(plan["operations"], resources) if op["kind"] in CREATE_KINDS and r]})
+                 "created_resources": [r for op, (start, n, _) in zip(plan["operations"], spans)
+                                       if op["kind"] in CREATE_KINDS for r in resources[start:start + n] if r]})
     _write_json(up, undo)
     out(f"undo plan: {up}")
     if not ok_all:

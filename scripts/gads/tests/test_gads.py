@@ -175,7 +175,9 @@ def test_execute_with_matching_hash_one_batch_partial_failure_off_and_undo(ctx, 
     assert "verified" in "\n".join(out)
     undo = json.loads((tmp_path / "plan.undo.json").read_text())
     assert {"kind": "campaign_budget_amount", "campaign_id": "11", "amount": 50.0} in undo["operations"]
-    assert {"kind": "campaign_status", "campaign_id": "11", "status": "ENABLED"} in undo["operations"]
+    # undoing a pause is a re-enable: owner-only, kept apart from the ordinary undo operations (owner 15.12)
+    assert {"kind": "campaign_status", "campaign_id": "11", "status": "ENABLED"} in undo["enable_operations"]
+    assert all(op.get("status") != "ENABLED" for op in undo["operations"])
 
 
 def test_execute_refuses_on_drift(ctx, tmp_path, state):

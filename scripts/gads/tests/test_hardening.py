@@ -57,9 +57,9 @@ def cli(monkeypatch, client, state, ctx):
     return proxy
 
 
-def write_plan(tmp_path, ops, name="plan.json"):
+def write_plan(tmp_path, ops, name="plan.json", **extra):
     p = tmp_path / name
-    p.write_text(json.dumps({"description": "t", "operations": ops}))
+    p.write_text(json.dumps({"description": "t", "operations": ops, **extra}))
     return str(p)
 
 
@@ -185,7 +185,7 @@ def test_ambiguous_mutate_failure_is_state_unknown_exit_4_never_retried(cli, ctx
     assert "STATE UNKNOWN" in out and "MAY HAVE BEEN APPLIED" in out and "gads query" in out
     assert len([c for c in ctx.ga.mutate_calls if not c["validate_only"]]) == 1  # never retried
     undo = json.loads((tmp_path / "plan.undo.json").read_text())
-    assert undo["state"] == "UNKNOWN" and undo["operations"] and "reason" in undo
+    assert undo["state"] == "UNKNOWN" and undo["enable_operations"] and "reason" in undo
 
 
 def test_read_back_failure_after_success_is_state_unknown_with_created_resources(cli, ctx, tmp_path, state, capsys):
@@ -512,7 +512,7 @@ def test_fields_of_the_other_level_are_refused_and_used_id_is_shown(ctx, tmp_pat
 def test_campaign_enable_preview_shows_daily_budget_and_monthly_max(ctx, tmp_path, state):
     state.campaign_status = CAMPAIGN_STATUS.PAUSED
     out = []
-    path = write_plan(tmp_path, [STATUS_ENABLE])
+    path = write_plan(tmp_path, [STATUS_ENABLE], plan_kind="enable")
     M.preview(ctx, path, out=out.append)
     text = "\n".join(out)
     assert "ENABLE impact" in text and "daily budget 50.00" in text and "1520.00" in text  # 50 x 30.4
@@ -524,7 +524,7 @@ def test_campaign_enable_preview_shows_daily_budget_and_monthly_max(ctx, tmp_pat
 
 def test_budget_change_between_preview_and_execute_is_drift_for_enable(ctx, tmp_path, state):
     state.campaign_status = CAMPAIGN_STATUS.PAUSED
-    path = write_plan(tmp_path, [STATUS_ENABLE])
+    path = write_plan(tmp_path, [STATUS_ENABLE], plan_kind="enable")
     h = M.preview(ctx, path, out=noprint)
     state.budget = 500_000_000  # budget raised after the owner approved
     with pytest.raises(C.RefusedError) as e:
@@ -542,7 +542,7 @@ def test_pause_has_no_enable_impact_and_other_enables_show_it(ctx, tmp_path, sta
            {"kind": "keyword_status", "ad_group_id": "5", "criterion_id": str(kid), "status": "ENABLED"},
            {"kind": "ad_status", "ad_group_id": "5", "ad_id": "77", "status": "ENABLED"}]
     out = []
-    M.preview(ctx, write_plan(tmp_path, ops, "p2.json"), out=out.append)
+    M.preview(ctx, write_plan(tmp_path, ops, "p2.json", plan_kind="enable"), out=out.append)
     text = "\n".join(out)
     assert text.count("ENABLE impact") == 1  # one campaign, counted once
     assert "daily budget 50.00" in text and "1520.00" in text

@@ -384,7 +384,8 @@ def build_parser():
     km = sub.add_parser("keyword-metrics", help="GenerateKeywordHistoricalMetrics. " + note, description=note)
     _planner_args(km, False)
 
-    m = sub.add_parser("mutate", help="preview (default) or execute a plan of <=25 operations; see gads_mutate.py")
+    m = sub.add_parser("mutate", help="preview (default) or execute a plan (changes <=25 operations, campaign_build "
+                                      "<=200, enable = owner command only); see gads_mutate.py")
     m.add_argument("plan")
     m.add_argument("--execute", action="store_true")
     m.add_argument("--approved-hash")

@@ -1,0 +1,19 @@
+{
+  "description": "SAMPLE campaign build (validate_only preview only; never executed as is)",
+  "plan_kind": "campaign_build",
+  "operations": [
+    {"kind": "campaign_create", "ref": "c1", "name": "SAMPLE - Search - Spirulina - US", "daily_budget": 5,
+     "bidding_strategy": "MAXIMIZE_CLICKS", "cpc_cap": 1.0, "search_partners": false, "display_network": false,
+     "locations": [2840], "location_targeting": "PRESENCE", "languages": [1000], "eu_political_ads": false,
+     "final_url_suffix": "utm_source=google&utm_medium=cpc&utm_campaign=sample", "start_date": "2027-01-04",
+     "audience_mode": "OBSERVATION"},
+    {"kind": "ad_group_create", "ref": "g1", "campaign_ref": "c1", "name": "Spirulina tablets", "cpc_bid": 0.8},
+    {"kind": "keyword_add", "ad_group_ref": "g1", "text": "spirulina tablets", "match_type": "PHRASE"},
+    {"kind": "keyword_add", "ad_group_ref": "g1", "text": "organic spirulina tablets", "match_type": "EXACT"},
+    {"kind": "negative_keyword_add", "level": "campaign", "campaign_ref": "c1", "text": "free", "match_type": "BROAD"},
+    {"kind": "rsa_create", "ad_group_ref": "g1", "final_url": "https://greespi.com/",
+     "headlines": ["Organic Spirulina Tablets", "Lab Tested Spirulina", "Greespi Spirulina"],
+     "descriptions": ["Clean, lab tested spirulina tablets.", "Order online from Greespi."],
+     "path1": "spirulina"}
+  ]
+}
