@@ -43,7 +43,7 @@ Every split also divides the conversions. If a new campaign would get only a few
 
 ### Ad groups
 
-Group keywords that can share the same ad and the same landing page. If one headline wouldn't make sense for every keyword in the group, split it. One strong responsive search ad in each is enough to begin with.
+Group keywords that can share the same ad and the same landing page. If one headline wouldn't make sense for every keyword in the group, split it. One responsive search ad = one meaning: quality over quantity. Its headlines and descriptions must all fit together in any combination; filling all 15 and 4 is not required (Google's minimum is 3 headlines and 2 descriptions). Different approaches go into separate responsive search ads in the group (up to 3), chosen by the group's traffic. Never force different approaches into one ad.
 
 ### A starting layout for a local service business
 
