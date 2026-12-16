@@ -36,6 +36,7 @@ Supported kinds:
   campaign_bidding       campaign_id, bidding_strategy (MAXIMIZE_CLICKS [cpc_cap] | MAXIMIZE_CONVERSIONS |
                          TARGET_CPA target_cpa | MAXIMIZE_CONVERSION_VALUE | TARGET_ROAS target_roas | MANUAL_CPC)
   rename                 entity (campaign|ad_group), <entity>_id, name
+  campaign_final_url_suffix  campaign_id, final_url_suffix (part after '?', no '?' or spaces; "" clears it)
   conversion_action_primary  conversion_action_id, primary (true = primary, false = secondary)
   account_goal_biddable  category, origin, biddable           (account default goals)
   campaign_goal_biddable campaign_id, category, origin, biddable
@@ -802,6 +803,15 @@ def audience_mode_of(restrictions):
     return None
 
 
+def _final_url_suffix(op, kind):
+    """The final URL suffix is the query string Google appends after '?': no leading '?'/'&', no whitespace."""
+    suf = op.get("final_url_suffix")
+    if suf is not None and (not isinstance(suf, str) or suf.startswith(("?", "&")) or " " in suf
+                            or any(ch.isspace() for ch in suf)):
+        raise PlanError(f"{kind}: 'final_url_suffix' is the part after '?', without '?' and spaces")
+    return suf
+
+
 # ------------------------------------------------------------------ campaign_create (campaign-build plans only)
 CAMPAIGN_CREATE_KEYS = ({"ref", "name", "daily_budget", "search_partners", "display_network", "locations",
                          "excluded_locations", "location_targeting", "languages", "eu_political_ads",
@@ -833,9 +843,7 @@ def _h_campaign_create():
         _const_ids(op, "languages", "languageConstants", True)
         if "audience_mode" in op:
             _choice(op, "audience_mode", AUDIENCE_MODES)
-        suf = op.get("final_url_suffix")
-        if suf is not None and (not isinstance(suf, str) or suf.startswith(("?", "&")) or " " in suf):
-            raise PlanError("campaign_create: 'final_url_suffix' is the part after '?', without '?' and spaces")
+        _final_url_suffix(op, "campaign_create")
         sd, ed = _date(op, "start_date"), _date(op, "end_date")
         if sd and ed and ed < sd:
             raise PlanError("campaign_create: end_date is before start_date")
@@ -1253,6 +1261,62 @@ def _h_rename():
                 undo=undo, shown=lambda op, a: a.get("name") if a.get("found") else "MISSING")
 
 
+# ------------------------------------------------------------------ final URL suffix of an existing campaign
+Q_CAMPAIGN_SUFFIX = ("SELECT campaign.id, campaign.name, campaign.status, campaign.final_url_suffix FROM campaign "
+                     "WHERE campaign.id = {id}")
+
+
+def _h_campaign_final_url_suffix():
+    """Changes only campaign.final_url_suffix (explicit one-path field mask): status, budget, bidding, targeting
+    and every other field stay as they are. The read-back checks the suffix AND that the status did not move."""
+    def validate(op):
+        _require(op, "campaign_id")
+        if "final_url_suffix" not in op:
+            raise PlanError("campaign_final_url_suffix: missing 'final_url_suffix'")
+        _id(op, "campaign_id")
+        if not isinstance(op["final_url_suffix"], str):
+            raise PlanError("campaign_final_url_suffix: 'final_url_suffix' must be a string (\"\" clears it)")
+        _final_url_suffix(op, "campaign_final_url_suffix")
+
+    def read(ctx, op):
+        rows = ctx.q(Q_CAMPAIGN_SUFFIX.format(id=_id(op, "campaign_id")))
+        if not rows:
+            return {"found": False}
+        r = rows[0]
+        return {"found": True, "name": r["campaign.name"], "status": r["campaign.status"],
+                "final_url_suffix": r.get("campaign.final_url_suffix") or ""}
+
+    def build(ctx, op, before):
+        mo = ctx.client.get_type("MutateOperation")
+        u = mo.campaign_operation.update
+        u.resource_name = f"customers/{ctx.cid}/campaigns/{_id(op, 'campaign_id')}"
+        u.final_url_suffix = op["final_url_suffix"]
+        _mask(mo.campaign_operation.update_mask, "final_url_suffix")  # explicit: an empty suffix is still sent
+        return mo
+
+    def shown_suffix(v):
+        return v if v else "(empty)"
+
+    def describe(op, before):
+        return (f"campaign {op['campaign_id']} {before.get('name') or ''}".strip(), "final URL suffix",
+                shown_suffix(before.get("final_url_suffix")), shown_suffix(op["final_url_suffix"]))
+
+    def undo(op, before):
+        return {"kind": "campaign_final_url_suffix", "campaign_id": op["campaign_id"],
+                "final_url_suffix": before.get("final_url_suffix") or ""}, None
+
+    def shown(op, after):
+        if not after.get("found"):
+            return "MISSING"
+        return f"{shown_suffix(after['final_url_suffix'])} (status {after['status']})"
+
+    return dict(allowed=lambda op: {"campaign_id", "final_url_suffix"}, validate=validate, read=read, build=build,
+                expected=lambda op, before: {"final_url_suffix": op["final_url_suffix"], "status": before["status"]},
+                expected_uses_before=True, describe=describe, undo=undo, shown=shown,
+                note="final URL suffix: applies to every click of the campaign from the next ad serve; an ad group or "
+                     "ad level suffix, if any, overrides it; auto-tagging (gclid) is not affected")
+
+
 # ------------------------------------------------------------------ conversion goals
 GOAL_NOTE = "conversion goals change what Smart Bidding optimises for and what the Conversions column counts"
 
@@ -1591,6 +1655,7 @@ KINDS = {
     "campaign_bidding": _h_campaign_bidding(),
     "audience_mode": _h_audience_mode(),
     "rename": _h_rename(),
+    "campaign_final_url_suffix": _h_campaign_final_url_suffix(),
     "conversion_action_primary": _h_conversion_action_primary(),
     "account_goal_biddable": _goal_handler("account_goal_biddable", "account"),
     "campaign_goal_biddable": _goal_handler("campaign_goal_biddable", "campaign"),
@@ -2014,7 +2079,7 @@ def execute(ctx, plan_path, approved_hash, out=print):
     rows, ok_all = [], True
     for i, (op, a) in enumerate(zip(plan["operations"], after), 1):
         h_ = KINDS[op["kind"]]
-        exp = h_["expected"](op)
+        exp = h_["expected"](op, before[i - 1]) if h_.get("expected_uses_before") else h_["expected"](op)
         ok = all(a.get(k) == v for k, v in exp.items())
         ok_all &= ok
         ent, field, was, will = h_["describe"](op, before[i - 1])

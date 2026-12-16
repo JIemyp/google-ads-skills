@@ -75,6 +75,7 @@ Do not write when any of these is missing or unclear: the account identity (the 
 | `keyword_cpc_bid` | Keyword max CPC |
 | `campaign_status`, `ad_group_status`, `keyword_status`, `ad_status`, `audience_status` | PAUSED in any plan; ENABLED only in an `enable` plan |
 | `rename` | Campaign or ad group name (refused when the name is already used) |
+| `campaign_final_url_suffix` | Final URL suffix (tracking template part after `?`, for example UTM with ValueTrack) of an EXISTING campaign: `campaign_id`, `final_url_suffix` (no leading `?` or `&`, no spaces; `""` clears it). Only this field changes; the preview reads the current suffix live, the read-back checks the new suffix and that the status did not change. Auto-tagging (gclid) is not affected |
 | `conversion_action_primary` | A conversion action becomes primary (`true`) or secondary (`false`) |
 | `account_goal_biddable`, `campaign_goal_biddable` | A goal (category + origin, for example PURCHASE + WEBSITE) is bid on or report-only, for the account default or one campaign |
 | `campaign_goal_level` | A campaign uses the account default goals (`CUSTOMER`) or its own (`CAMPAIGN`) |
