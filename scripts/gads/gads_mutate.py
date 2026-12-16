@@ -27,7 +27,7 @@ Supported kinds:
                          display_network, locations, [excluded_locations], [location_targeting=PRESENCE|
                          PRESENCE_OR_INTEREST], languages, eu_political_ads, [final_url_suffix], [start_date],
                          [end_date], [audience_mode]                 (campaign_build plans only)
-  ad_group_create        ref, name, campaign_id|campaign_ref, [cpc_bid], [audience_mode]
+  ad_group_create        ref, name, campaign_id|campaign_ref, [cpc_bid], [audience_mode], [final_url_suffix]
   rsa_create             ad_group_id|ad_group_ref, final_url, headlines (3-15, text or {text, pin}),
                          descriptions (2-4), [path1], [path2]
   audience_add           level (ad_group|campaign), <level>_id|<level>_ref, audience_type (user_list|user_interest|
@@ -37,6 +37,7 @@ Supported kinds:
                          TARGET_CPA target_cpa | MAXIMIZE_CONVERSION_VALUE | TARGET_ROAS target_roas | MANUAL_CPC)
   rename                 entity (campaign|ad_group), <entity>_id, name
   campaign_final_url_suffix  campaign_id, final_url_suffix (part after '?', no '?' or spaces; "" clears it)
+  ad_group_final_url_suffix  ad_group_id, final_url_suffix (same rule; a group suffix overrides the campaign one)
   conversion_action_primary  conversion_action_id, primary (true = primary, false = secondary)
   account_goal_biddable  category, origin, biddable           (account default goals)
   campaign_goal_biddable campaign_id, category, origin, biddable
@@ -989,6 +990,10 @@ def _h_ad_group_create():
             _positive(op, "cpc_bid")
         if "audience_mode" in op:
             _choice(op, "audience_mode", AUDIENCE_MODES)
+        if "final_url_suffix" in op:
+            if not isinstance(op["final_url_suffix"], str) or not op["final_url_suffix"]:
+                raise PlanError("ad_group_create: 'final_url_suffix' must be a non-empty string (omit it for none)")
+            _final_url_suffix(op, "ad_group_create")
         _paused_only(op)
 
     def read(ctx, op):
@@ -1020,28 +1025,37 @@ def _h_ad_group_create():
             a.cpc_bid_micros = micros(op["cpc_bid"])
         if op.get("audience_mode"):
             _audience_restrictions(ctx.client, a, [], op["audience_mode"].upper())
+        if op.get("final_url_suffix"):
+            a.final_url_suffix = op["final_url_suffix"]
         return mo
 
     def readback(ctx, op, rn):
-        rows = ctx.q("SELECT ad_group.name, ad_group.status, ad_group.type, ad_group.cpc_bid_micros FROM ad_group "
-                     "WHERE ad_group.resource_name = '%s'" % gaql_escape(rn)) if rn else []
+        suf = ", ad_group.final_url_suffix" if op.get("final_url_suffix") else ""  # read only when one was set
+        rows = ctx.q("SELECT ad_group.name, ad_group.status, ad_group.type, ad_group.cpc_bid_micros%s FROM ad_group "
+                     "WHERE ad_group.resource_name = '%s'" % (suf, gaql_escape(rn))) if rn else []
         if not rows:
             return {"found": False}
         r = rows[0]
-        return {"found": True, "name": r["ad_group.name"], "status": r["ad_group.status"],
-                "cpc_bid_micros": r["ad_group.cpc_bid_micros"]}
+        got = {"found": True, "name": r["ad_group.name"], "status": r["ad_group.status"],
+               "cpc_bid_micros": r["ad_group.cpc_bid_micros"]}
+        if suf:
+            got["final_url_suffix"] = r.get("ad_group.final_url_suffix") or ""
+        return got
 
     def expected(op):
         e = {"found": True, "name": op["name"], "status": "PAUSED"}
         if "cpc_bid" in op:
             e["cpc_bid_micros"] = micros(op["cpc_bid"])
+        if op.get("final_url_suffix"):
+            e["final_url_suffix"] = op["final_url_suffix"]
         return e
 
     def describe(op, before):
         bid = f", default CPC {float(op['cpc_bid']):.2f}" if "cpc_bid" in op else ""
         aud = f", audiences {op['audience_mode'].lower()}" if op.get("audience_mode") else ""
+        suf = f", final URL suffix {op['final_url_suffix']}" if op.get("final_url_suffix") else ""
         return (_parent_label(op, "campaign", before), "ad group", "(absent)",
-                f"PAUSED Search ad group '{op['name']}' (ref {op['ref']}){bid}{aud}")
+                f"PAUSED Search ad group '{op['name']}' (ref {op['ref']}){bid}{aud}{suf}")
 
     def undo(op, before):
         return None, f"ad group '{op['name']}' was created PAUSED; if not wanted, remove it by hand (this tool never removes)"
@@ -1049,7 +1063,8 @@ def _h_ad_group_create():
     def shown(op, after):
         return f"{after['status']} '{after['name']}'" if after.get("found") else "MISSING"
 
-    return dict(allowed=lambda op: {"ref", "name", "campaign_id", "campaign_ref", "cpc_bid", "audience_mode", "status"},
+    return dict(allowed=lambda op: {"ref", "name", "campaign_id", "campaign_ref", "cpc_bid", "audience_mode", "status",
+                                    "final_url_suffix"},
                 validate=validate, read=read, build=build, expected=expected, describe=describe, undo=undo,
                 readback=readback, shown=shown)
 
@@ -1315,6 +1330,67 @@ def _h_campaign_final_url_suffix():
                 expected_uses_before=True, describe=describe, undo=undo, shown=shown,
                 note="final URL suffix: applies to every click of the campaign from the next ad serve; an ad group or "
                      "ad level suffix, if any, overrides it; auto-tagging (gclid) is not affected")
+
+
+# ------------------------------------------------------------------ final URL suffix of an existing ad group
+Q_AD_GROUP_SUFFIX = ("SELECT ad_group.id, ad_group.name, ad_group.status, ad_group.final_url_suffix, campaign.id, "
+                     "campaign.name FROM ad_group WHERE ad_group.id = {id}")
+
+
+def _h_ad_group_final_url_suffix():
+    """Changes only ad_group.final_url_suffix (explicit one-path field mask): status, bids, name, targeting and every
+    other field stay as they are. A group suffix overrides the campaign suffix for the group's clicks, so it carries
+    the full UTM set. The read-back checks the suffix AND that the status did not move."""
+    kind = "ad_group_final_url_suffix"
+
+    def validate(op):
+        _require(op, "ad_group_id")
+        if "final_url_suffix" not in op:
+            raise PlanError(f"{kind}: missing 'final_url_suffix'")
+        _id(op, "ad_group_id")
+        if not isinstance(op["final_url_suffix"], str):
+            raise PlanError(f"{kind}: 'final_url_suffix' must be a string (\"\" clears it)")
+        _final_url_suffix(op, kind)
+
+    def read(ctx, op):
+        rows = ctx.q(Q_AD_GROUP_SUFFIX.format(id=_id(op, "ad_group_id")))
+        if not rows:
+            return {"found": False}
+        r = rows[0]
+        return {"found": True, "name": r["ad_group.name"], "status": r["ad_group.status"],
+                "campaign": r.get("campaign.name") or "", "final_url_suffix": r.get("ad_group.final_url_suffix") or ""}
+
+    def build(ctx, op, before):
+        mo = ctx.client.get_type("MutateOperation")
+        u = mo.ad_group_operation.update
+        u.resource_name = f"customers/{ctx.cid}/adGroups/{_id(op, 'ad_group_id')}"
+        u.final_url_suffix = op["final_url_suffix"]
+        _mask(mo.ad_group_operation.update_mask, "final_url_suffix")  # explicit: an empty suffix is still sent
+        return mo
+
+    def shown_suffix(v):
+        return v if v else "(empty)"
+
+    def describe(op, before):
+        where = f" ({before['campaign']})" if before.get("campaign") else ""
+        return (f"ad group {op['ad_group_id']} {before.get('name') or ''}{where}".strip(), "final URL suffix",
+                shown_suffix(before.get("final_url_suffix")), shown_suffix(op["final_url_suffix"]))
+
+    def undo(op, before):
+        return {"kind": kind, "ad_group_id": op["ad_group_id"],
+                "final_url_suffix": before.get("final_url_suffix") or ""}, None
+
+    def shown(op, after):
+        if not after.get("found"):
+            return "MISSING"
+        return f"{shown_suffix(after['final_url_suffix'])} (status {after['status']})"
+
+    return dict(allowed=lambda op: {"ad_group_id", "final_url_suffix"}, validate=validate, read=read, build=build,
+                expected=lambda op, before: {"final_url_suffix": op["final_url_suffix"], "status": before["status"]},
+                expected_uses_before=True, describe=describe, undo=undo, shown=shown,
+                note="ad group final URL suffix: applies to every click of the group from the next ad serve and "
+                     "overrides the campaign suffix (it must carry the full UTM set); an ad level suffix, if any, "
+                     "overrides it; auto-tagging (gclid) is not affected")
 
 
 # ------------------------------------------------------------------ conversion goals
@@ -1656,6 +1732,7 @@ KINDS = {
     "audience_mode": _h_audience_mode(),
     "rename": _h_rename(),
     "campaign_final_url_suffix": _h_campaign_final_url_suffix(),
+    "ad_group_final_url_suffix": _h_ad_group_final_url_suffix(),
     "conversion_action_primary": _h_conversion_action_primary(),
     "account_goal_biddable": _goal_handler("account_goal_biddable", "account"),
     "campaign_goal_biddable": _goal_handler("campaign_goal_biddable", "campaign"),
