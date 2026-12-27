@@ -2,7 +2,7 @@
 """gads: small Google Ads CLI for Handoff agents (official google-ads SDK, SDK-default API version).
 
 Run with secrets injected for this one command:
-  handoff-with GREESPI_ADS_SERVICE_ACCOUNT_JSON,GREESPI_ADS_DEVELOPER_TOKEN,GOOGLE_ADS_CUSTOMER_ID -- gads <subcommand> ...\nOAuth alternative (used when GREESPI_ADS_SERVICE_ACCOUNT_JSON is absent): GREESPI_ADS_OAUTH_CLIENT_ID,\nGREESPI_ADS_OAUTH_CLIENT_SECRET,GREESPI_ADS_REFRESH_TOKEN instead of GREESPI_ADS_SERVICE_ACCOUNT_JSON.
+  export GOOGLE_ADS_CUSTOMER_ID="<from the client card>"; handoff-with AGENCY_ADS_SERVICE_ACCOUNT_JSON,AGENCY_ADS_DEVELOPER_TOKEN,GOOGLE_ADS_CUSTOMER_ID -- gads <subcommand> ...\nOAuth alternative (used when AGENCY_ADS_SERVICE_ACCOUNT_JSON is absent): AGENCY_ADS_OAUTH_CLIENT_ID,\nAGENCY_ADS_OAUTH_CLIENT_SECRET,AGENCY_ADS_REFRESH_TOKEN instead of AGENCY_ADS_SERVICE_ACCOUNT_JSON.
 Exit codes: 0 ok, 1 config/usage, 2 API/auth error or partial result, 3 safety refusal or bad plan (PLAN ERROR),
 4 STATE UNKNOWN (a mutate may have been applied: re-read the account before anything else).
 """

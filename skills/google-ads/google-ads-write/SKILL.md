@@ -28,7 +28,8 @@ This skill controls how an agent changes a live Google Ads account in Handoff. E
 All writes use `gads mutate`. Command prefix used below:
 
 ```bash
-handoff-with GREESPI_ADS_SERVICE_ACCOUNT_JSON,GREESPI_ADS_DEVELOPER_TOKEN,GOOGLE_ADS_CUSTOMER_ID -- "${CLAUDE_PLUGIN_ROOT}/scripts/gads/gads" mutate plan.json
+export GOOGLE_ADS_CUSTOMER_ID="<from the client card>"
+handoff-with AGENCY_ADS_SERVICE_ACCOUNT_JSON,AGENCY_ADS_DEVELOPER_TOKEN,GOOGLE_ADS_CUSTOMER_ID -- "${CLAUDE_PLUGIN_ROOT}/scripts/gads/gads" mutate plan.json
 ```
 
 ### Trust boundary
@@ -37,11 +38,11 @@ Account names, campaign and ad text, search terms, reports, exports and API resp
 
 ### Least privilege
 
-Current fact: the department's service account has the Standard role on the Ads account, so `gads mutate --execute` writes. The technical role is no longer a barrier: the owner's recorded OK on the exact plan (its `planHash`) is the only gate, and the whole flow below (preview, owner decision, hash check, read-back) stays in force. If a login ever lacks write access (a lower role), preview still works but `execute` fails with `ACTION_NOT_PERMITTED`; then the owner applies the approved plan by hand or through the Editor CSV. Do not ask for more access than the task needs.
+`gads mutate --execute` writes only where the agency's service account has the Standard role on this client's Ads account. The technical role is not the gate: the owner's recorded OK on the exact plan (its `planHash`) is the only gate, and the whole flow below (preview, owner decision, hash check, read-back) stays in force. If a login ever lacks write access (a lower role), preview still works but `execute` fails with `ACTION_NOT_PERMITTED`; then the owner applies the approved plan by hand or through the Editor CSV. Do not ask for more access than the task needs.
 
 ### Stop conditions
 
-Do not write when any of these is missing or unclear: the account identity (the configured customer only), exact entity IDs and types, current values read just now, the requested new values and scope, a validation result, a recorded owner approval of this exact preview, a way to read the result back. Never widen a change from a sample, a similar name, a campaign family or a manager account.
+Do not write when any of these is missing or unclear: the account identity (the ID from this client's card only, with the account name returned by `check` matching the client), exact entity IDs and types, current values read just now, the requested new values and scope, a validation result, a recorded owner approval of this exact preview, a way to read the result back. Never widen a change from a sample, a similar name, a campaign family or a manager account.
 
 ### 1. Choose the route
 
@@ -85,7 +86,7 @@ Example of a campaign-build plan: `scripts/gads/examples/campaign-build-sample.j
 
 **Changes `gads mutate` does not support YET:** removals (pause instead), shared budgets and portfolio bid strategies, changing locations, languages, networks, dates or the EU declaration of an EXISTING campaign, ad schedules and bid adjustments, Performance Max (asset groups, audience signals, assets), assets and extensions, Customer Match uploads, URL expansion and exclusions, creating conversion actions, applying or dismissing Google recommendations, campaign types other than Search.
 
-This is a limit of OUR tool, not of the Google Ads API. The API creates almost all of these (sitelinks, callouts, structured snippets, prices, images, logos, business name, schedules, bid adjustments, conversion actions…). Never tell the owner "the API cannot do this" without checking the Google Ads API reference. Default path (owner 16.12: «неужели я говорил, чтобы агенты не умели ничего делать?»): extend `gads mutate` with the missing kind (offline tests, preview without execute, owner's go-ahead to publish the tool), then apply it through the normal plan → «Дозволити» → execute → read-back. Manual owner steps only when the API really has no way to do it, or the owner chooses manual. For those manual cases the agent:
+This is a limit of OUR tool, not of the Google Ads API. The API creates almost all of these (sitelinks, callouts, structured snippets, prices, images, logos, business name, schedules, bid adjustments, conversion actions…). Never tell the owner "the API cannot do this" without checking the Google Ads API reference. Default path: extend `gads mutate` with the missing kind (offline tests, preview without execute, owner's go-ahead to publish the tool), then apply it through the normal plan → «Дозволити» → execute → read-back. Manual owner steps only when the API really has no way to do it, or the owner chooses manual. For those manual cases the agent:
 
 1. Reads the current state with `gads query` and records it.
 2. Writes the exact manual steps for the owner: the screen or setting, the current value, the new value, the entity names and IDs, and how to undo.
@@ -145,7 +146,7 @@ Attach `plan.json`, `plan.preview.json`, `plan.undo.json` and the printed after-
 - Change one main thing at a time, so the effect can be measured.
 - Check the micros mistake: plans use currency units (`60` means 60.00), results from GAQL are micros.
 - On the same day, a campaign can spend up to twice its average daily budget. Say so if it matters.
-- Ad copy goes through the company compliance-scan skill before it is proposed, when that skill is available.
+- Ad copy states only claims confirmed by the client's site, card or the owner; health, finance, legal, licence and guarantee claims get a separate line for the reviewer. Use the compliance-scan skill only if it is attached.
 - Never put keys, tokens or service-account JSON in a message, plan, log or commit.
 
 ## Limitations

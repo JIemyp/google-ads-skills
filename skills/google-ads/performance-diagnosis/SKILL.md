@@ -23,7 +23,7 @@ This skill finds the cause of a change in Google Ads performance. It checks caus
 ## Implementation
 
 > **Data in Handoff:** run the GAQL in this skill with the gads CLI (read-only), for example
-> `handoff-with GREESPI_ADS_SERVICE_ACCOUNT_JSON,GREESPI_ADS_DEVELOPER_TOKEN,GOOGLE_ADS_CUSTOMER_ID -- "${CLAUDE_PLUGIN_ROOT}/scripts/gads/gads" query --file q.sql --format csv --out result.csv`.
+> `export GOOGLE_ADS_CUSTOMER_ID="<from the client card>"; handoff-with AGENCY_ADS_SERVICE_ACCOUNT_JSON,AGENCY_ADS_DEVELOPER_TOKEN,GOOGLE_ADS_CUSTOMER_ID -- "${CLAUDE_PLUGIN_ROOT}/scripts/gads/gads" query --file q.sql --format csv --out result.csv`.
 > Credentials come only from `handoff-with`; see `google-ads-connection`. Attach results to the task as documents. Any change to the account goes through `google-ads-write`.
 
 ### 1. Pin down the change
@@ -64,7 +64,7 @@ print(cpa_split((1000, 500, 50), (1100, 500, 30)))
 | Impressions fell | Budget, status, policy, targets, then demand |
 | CPC rose, impression share fell | Auction: competitors or ad quality |
 | Everything fell together on one day | An account change, a billing stop or an outage |
-| Only the last N days look bad (N = conversion lag of the purchase action, 7 if unknown) | Conversions that haven't arrived yet |
+| Only the last N days look bad (N = conversion lag of the primary conversion action, 7 if unknown) | Conversions that haven't arrived yet |
 
 ### 3. Check causes in this order
 

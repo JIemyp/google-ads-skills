@@ -20,23 +20,23 @@ def test_config_resolves_and_normalizes_customer_id():
 
 
 def test_config_optional_login_customer_id():
-    cfg, *_ = C.build_config({**FAKE_ENV, "GREESPI_ADS_LOGIN_CUSTOMER_ID": "999-888-7777"})
+    cfg, *_ = C.build_config({**FAKE_ENV, "AGENCY_ADS_LOGIN_CUSTOMER_ID": "999-888-7777"})
     assert cfg["login_customer_id"] == "9998887777"
 
 
 def test_config_missing_names_only_no_values():
     env = dict(FAKE_ENV)
-    del env["GREESPI_ADS_REFRESH_TOKEN"]
+    del env["AGENCY_ADS_REFRESH_TOKEN"]
     with pytest.raises(C.ConfigError) as e:
         C.build_config(env)
-    assert "GREESPI_ADS_REFRESH_TOKEN" in str(e.value)
+    assert "AGENCY_ADS_REFRESH_TOKEN" in str(e.value)
     assert "FAKE" not in str(e.value)
 
 
 def test_env_status_reports_names_not_values():
-    st = C.env_status({"GREESPI_ADS_DEVELOPER_TOKEN": "secret"})
-    assert st["GREESPI_ADS_DEVELOPER_TOKEN"] is True
-    assert st["GREESPI_ADS_REFRESH_TOKEN"] is False
+    st = C.env_status({"AGENCY_ADS_DEVELOPER_TOKEN": "secret"})
+    assert st["AGENCY_ADS_DEVELOPER_TOKEN"] is True
+    assert st["AGENCY_ADS_REFRESH_TOKEN"] is False
     assert "secret" not in json.dumps(st)
 
 
@@ -88,7 +88,7 @@ def test_backoff_does_not_retry_other_errors():
 @pytest.mark.parametrize("text,needle", [
     ("invalid_grant: Token has been expired or revoked", "Production"),
     ("DEVELOPER_TOKEN_NOT_APPROVED", "access level"),
-    ("USER_PERMISSION_DENIED", "GREESPI_ADS_LOGIN_CUSTOMER_ID"),
+    ("USER_PERMISSION_DENIED", "AGENCY_ADS_LOGIN_CUSTOMER_ID"),
 ])
 def test_explain_error_maps_common_causes(text, needle):
     assert needle in C.explain_error(Exception(text))
@@ -214,18 +214,18 @@ def test_shared_budget_is_refused(ctx, tmp_path, state):
 
 
 def test_creates_must_be_paused(ctx, tmp_path):
-    op = {"kind": "keyword_add", "ad_group_id": "5", "text": "oat bars", "match_type": "EXACT", "status": "ENABLED"}
+    op = {"kind": "keyword_add", "ad_group_id": "5", "text": "desk lamps", "match_type": "EXACT", "status": "ENABLED"}
     with pytest.raises(C.RefusedError) as e:
         M.preview(ctx, plan_file(tmp_path, [op]), out=lambda s: None)
     assert "PAUSED" in str(e.value)
 
 
 def test_keyword_add_builds_paused_create(ctx, tmp_path):
-    op = {"kind": "keyword_add", "ad_group_id": "5", "text": "oat bars", "match_type": "EXACT", "cpc_bid": 0.5}
+    op = {"kind": "keyword_add", "ad_group_id": "5", "text": "desk lamps", "match_type": "EXACT", "cpc_bid": 0.5}
     M.preview(ctx, plan_file(tmp_path, [op]), out=lambda s: None)
     built = ctx.ga.mutate_calls[0]["ops"][0].ad_group_criterion_operation.create
     assert built.status.name == "PAUSED"
-    assert built.keyword.text == "oat bars" and built.cpc_bid_micros == 500_000
+    assert built.keyword.text == "desk lamps" and built.cpc_bid_micros == 500_000
 
 
 def test_operation_limit_25(ctx, tmp_path):
@@ -278,7 +278,7 @@ def test_rsa_valid_max_sizes_ok():
 
 
 def test_editor_csv_headers_and_negative_criterion_types():
-    data = {"keywords": [{"campaign": "C", "ad_group": "G", "text": "oat bars", "match_type": "EXACT"}],
+    data = {"keywords": [{"campaign": "C", "ad_group": "G", "text": "desk lamps", "match_type": "EXACT"}],
             "negatives": [{"campaign": "C", "ad_group": "G", "text": "jobs", "match_type": "PHRASE"},
                           {"campaign": "C", "text": "free", "match_type": "EXACT"}],
             "rsa_ads": [rsa()]}
@@ -286,7 +286,7 @@ def test_editor_csv_headers_and_negative_criterion_types():
     assert errors == []
     kw = E.to_csv("keywords", sections["keywords"]).splitlines()
     assert kw[0] == "Campaign,Ad Group,Keyword,Criterion Type,Status,Max CPC,Final URL"
-    assert kw[1].startswith("C,G,oat bars,Exact,Paused")
+    assert kw[1].startswith("C,G,desk lamps,Exact,Paused")
     ng = E.to_csv("negatives", sections["negatives"]).splitlines()
     assert ng[0] == "Campaign,Ad Group,Keyword,Criterion Type"
     assert ng[1] == "C,G,jobs,Negative Phrase" and ng[2] == "C,,free,Campaign Negative Exact"
@@ -305,7 +305,7 @@ def test_editor_rejects_enabled_and_bad_match_per_row():
 
 
 # ------------------------------------------------------------------ auth route
-SA_ENV = {"GREESPI_ADS_SERVICE_ACCOUNT_JSON": SA_JSON, "GREESPI_ADS_DEVELOPER_TOKEN": "dev-token-FAKE",
+SA_ENV = {"AGENCY_ADS_SERVICE_ACCOUNT_JSON": SA_JSON, "AGENCY_ADS_DEVELOPER_TOKEN": "dev-token-FAKE",
           "GOOGLE_ADS_CUSTOMER_ID": "123-456-7890"}
 
 
@@ -318,10 +318,10 @@ def test_route_service_account_wins_when_present():
 
 def test_sa_route_missing_names_and_bad_json():
     with pytest.raises(C.ConfigError) as e:
-        C.build_config({"GREESPI_ADS_SERVICE_ACCOUNT_JSON": SA_JSON})
-    assert "GREESPI_ADS_DEVELOPER_TOKEN" in str(e.value)
+        C.build_config({"AGENCY_ADS_SERVICE_ACCOUNT_JSON": SA_JSON})
+    assert "AGENCY_ADS_DEVELOPER_TOKEN" in str(e.value)
     with pytest.raises(C.ConfigError) as e:
-        C.build_config({**SA_ENV, "GREESPI_ADS_SERVICE_ACCOUNT_JSON": "/path/to/key.json"})
+        C.build_config({**SA_ENV, "AGENCY_ADS_SERVICE_ACCOUNT_JSON": "/path/to/key.json"})
     assert "key.json" not in str(e.value)
 
 
@@ -380,13 +380,13 @@ def test_action_not_permitted_is_explained():
 
 
 def test_company_login_customer_id_is_ignored():
-    # GR-26M-159: the company-wide GOOGLE_ADS_LOGIN_CUSTOMER_ID is present in every run;
+    # The company-wide GOOGLE_ADS_LOGIN_CUSTOMER_ID is present in every run;
     # it must not switch the direct service-account route to manager access.
     cfg, *_ = C.build_config({**FAKE_ENV, "GOOGLE_ADS_LOGIN_CUSTOMER_ID": "999-888-7777"})
     assert "login_customer_id" not in cfg
 
 
-# ------------------------------------------------------------------ editor-csv: campaign settings (GR-26M-178)
+# ------------------------------------------------------------------ editor-csv: campaign settings
 EXAMPLE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "examples",
                        "editor-campaigns-test.json")
 
@@ -448,7 +448,7 @@ def test_ad_group_enabled_and_duplicates_refused():
 
 
 def test_without_campaigns_output_is_unchanged():
-    data = {"keywords": [{"campaign": "C", "ad_group": "G", "text": "oat bars", "match_type": "EXACT"}]}
+    data = {"keywords": [{"campaign": "C", "ad_group": "G", "text": "desk lamps", "match_type": "EXACT"}]}
     sections, errors = E.convert(data)
     assert errors == [] and set(sections) == {"keywords", "negatives", "rsa_ads"}  # no combined-mode sections
 

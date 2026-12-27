@@ -58,7 +58,7 @@ Every number in the plan needs evidence (a query with date range, or an owner st
 - The campaign-level declaration about EU political advertising is required on new campaigns through the API, even for ads that are not political. A missing value gives a confusing error. Editor shows it as a campaign setting.
 - Ad text limits are strict: headlines 30 and descriptions 90 characters, counted exactly. The API rejects over-length text rather than trimming it. Run the text through `gads editor-csv`, which lists every row that is too long.
 - Budgets are written in currency units in `gads mutate` plans. In raw API work, 50.00 is `50000000` micros.
-- Ad copy for regulated products must pass the company compliance-scan skill if available (Greespi is functional food: no disease or medical claims).
+- Ad copy states only claims confirmed by the client's site, card or the owner; health, finance, legal, licence and guarantee claims get a separate line for the reviewer. Use the compliance-scan skill only if it is attached.
 
 ### 4. Tracking and goals
 

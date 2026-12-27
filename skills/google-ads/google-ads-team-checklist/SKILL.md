@@ -25,7 +25,7 @@ The review rules the department head applies before accepting Google Ads work in
 
 1. Every number has its source: the exact query (or export name) and the date range, attached or quoted. A number without one is rejected.
 2. No invented benchmarks. A threshold is either Google's documented rule (with the link), the account's own data, the owner's target, or labelled "rule of thumb". "Industry average" without a source is rejected.
-3. Counts of conversions and money are consistent: micros converted, one currency, the same date range everywhere, immature recent days (the last N days, N = conversion lag of the purchase action, 7 if unknown) labelled provisional.
+3. Counts of conversions and money are consistent: micros converted, one currency, the same date range everywhere, immature recent days (the last N days, N = conversion lag of the primary conversion action, 7 if unknown) labelled provisional.
 4. Findings say what was not checked.
 
 ### Access and quota
@@ -40,20 +40,21 @@ The review rules the department head applies before accepting Google Ads work in
 
 10. Writes happen only through `google-ads-write`: a preview with the `planHash`, an owner decision recorded in Handoff (quoted in the task), execution with `--approved-hash`, a read-back, and the undo plan attached.
 11. Everything created is PAUSED. Enabling is a separate enable plan (`"plan_kind": "enable"`), prepared and executed only on the owner's explicit command; an enable mixed into another plan, or executed on a general OK, is a failure.
-12. Supported kinds (new Search campaigns through a `campaign_build` plan, ad groups, RSAs, keywords, negatives, bidding strategy and targets, conversion goals, audiences, renames, statuses, budgets, bids) are applied by the department through `gads mutate`, not handed to the owner as manual steps. More than 25 changes are split into separately approved plans (one campaign build may hold up to 200). Editor CSV is an optional bulk path only. Change kinds `gads mutate` does not support yet (the list in `google-ads-write`) are a limit of our tool, not of the API: the department extends the tool and applies them through a plan with «Дозволити» (owner 16.12); exact manual steps with an owner decision only when the Google Ads API really cannot do it or the owner chooses manual. A claim that the agent applied a change it did not apply is a failure.
+12. Supported kinds (new Search campaigns through a `campaign_build` plan, ad groups, RSAs, keywords, negatives, bidding strategy and targets, conversion goals, audiences, renames, statuses, budgets, bids) are applied by the department through `gads mutate`, not handed to the owner as manual steps. More than 25 changes are split into separately approved plans (one campaign build may hold up to 200). Editor CSV is an optional bulk path only. Change kinds `gads mutate` does not support yet (the list in `google-ads-write`) are a limit of our tool, not of the API: the department extends the tool and applies them through a plan with «Дозволити»; exact manual steps with an owner decision only when the Google Ads API really cannot do it or the owner chooses manual. A claim that the agent applied a change it did not apply is a failure.
 13. The money effect is stated: the monthly maximum for any budget or spend change (daily difference x 30.4) and who bears it.
 14. Every item is listed. "And N others" is a failure.
 15. Launches have a filled `google-ads-preflight`.
 
 ### Compliance
 
-16. Ad copy has passed the company compliance-scan skill if it is available, and the result is attached. Greespi is functional food: no disease or medical claims, no cure or treatment language, no before and after health promises.
+16. Ad copy states only claims confirmed by the client's site, card or the owner. Health, finance, legal, licence and guarantee claims are listed on a separate line for the reviewer. If the compliance-scan skill is attached, its result is attached.
 17. Search terms and customer data shared in documents contain no personal details.
 
 ### Delivery
 
 18. Reports are task documents or attachments, not local file paths.
 19. Parts of a large job are delegated as subtasks to the matching teammates; the head accepts each part against this list.
+20. The client and the account ID match the client card and the account name returned by `check`; no other client's data is in the result.
 
 ## Best Practices
 

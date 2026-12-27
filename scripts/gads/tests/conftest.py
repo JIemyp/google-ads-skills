@@ -16,10 +16,10 @@ from google.ads.googleads.v26.errors.types.errors import ErrorCode, GoogleAdsErr
 CID = "1234567890"
 SA_JSON = '{"type": "service_account", "client_email": "fake@fake.iam.gserviceaccount.com", "private_key": "FAKE-KEY"}'
 FAKE_ENV = {  # OAuth route; obviously fake values, never real credentials
-    "GREESPI_ADS_DEVELOPER_TOKEN": "dev-token-FAKE",
-    "GREESPI_ADS_OAUTH_CLIENT_ID": "client-id-FAKE",
-    "GREESPI_ADS_OAUTH_CLIENT_SECRET": "client-secret-FAKE",
-    "GREESPI_ADS_REFRESH_TOKEN": "refresh-FAKE",
+    "AGENCY_ADS_DEVELOPER_TOKEN": "dev-token-FAKE",
+    "AGENCY_ADS_OAUTH_CLIENT_ID": "client-id-FAKE",
+    "AGENCY_ADS_OAUTH_CLIENT_SECRET": "client-secret-FAKE",
+    "AGENCY_ADS_REFRESH_TOKEN": "refresh-FAKE",
     "GOOGLE_ADS_CUSTOMER_ID": "123-456-7890",
 }
 

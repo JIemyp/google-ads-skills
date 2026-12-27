@@ -11,16 +11,17 @@ Fork of itallstartedwithaidea/agent-skills (upstream remote `upstream`), adapted
 Default form, the only one skills use (service-account route):
 
 ```
-handoff-with GREESPI_ADS_SERVICE_ACCOUNT_JSON,GREESPI_ADS_DEVELOPER_TOKEN,GOOGLE_ADS_CUSTOMER_ID -- "${CLAUDE_PLUGIN_ROOT}/scripts/gads/gads" <subcommand> ...
+export GOOGLE_ADS_CUSTOMER_ID="<from the client card>"
+handoff-with AGENCY_ADS_SERVICE_ACCOUNT_JSON,AGENCY_ADS_DEVELOPER_TOKEN,GOOGLE_ADS_CUSTOMER_ID -- "${CLAUDE_PLUGIN_ROOT}/scripts/gads/gads" <subcommand> ...
 ```
 
 | Name | Meaning |
 |---|---|
-| `GREESPI_ADS_SERVICE_ACCOUNT_JSON` | Service-account JSON content (not a path). Written to a 0600 temp file for client construction and deleted in a `finally` block |
-| `GREESPI_ADS_DEVELOPER_TOKEN` | Developer token |
-| `GOOGLE_ADS_CUSTOMER_ID` | The one account (10 digits, dashes allowed). No login-customer-id (direct access); optional `GREESPI_ADS_LOGIN_CUSTOMER_ID` is read if present |
+| `AGENCY_ADS_SERVICE_ACCOUNT_JSON` | Service-account JSON content (not a path). Written to a 0600 temp file for client construction and deleted in a `finally` block |
+| `AGENCY_ADS_DEVELOPER_TOKEN` | Developer token |
+| `GOOGLE_ADS_CUSTOMER_ID` | Not a stored secret: the current client's account ID from the client card (10 digits, dashes allowed), set with `export` in the same shell call. `AGENCY_ADS_LOGIN_CUSTOMER_ID` (optional) is read if present: needed when the client account sits under a manager account |
 
-OAuth fallback, used only when `GREESPI_ADS_SERVICE_ACCOUNT_JSON` is absent: `GREESPI_ADS_OAUTH_CLIENT_ID`, `GREESPI_ADS_OAUTH_CLIENT_SECRET`, `GREESPI_ADS_REFRESH_TOKEN` (plus developer token and customer ID). Route choice is deterministic and every command states the route on its header line (stderr; `check` prints it on stdout). The names live in one config block at the top of `scripts/gads/gads_common.py`.
+OAuth fallback, used only when `AGENCY_ADS_SERVICE_ACCOUNT_JSON` is absent: `AGENCY_ADS_OAUTH_CLIENT_ID`, `AGENCY_ADS_OAUTH_CLIENT_SECRET`, `AGENCY_ADS_REFRESH_TOKEN` (plus developer token and customer ID). Route choice is deterministic and every command states the route on its header line (stderr; `check` prints it on stdout). The names live in one config block at the top of `scripts/gads/gads_common.py`.
 
 ## CLI exit codes
 
@@ -82,7 +83,7 @@ NOT verified against a live Editor import in this environment (no Editor here): 
 | ad_groups | Campaign, Ad Group, Ad Group Status (Paused), Max CPC |
 | editor-import.csv | All of the above in one file under one header, in the order campaigns, locations, ad groups, keywords, negatives, ads. Written only when the JSON has `campaigns` or `ad_groups` |
 
-### Campaign settings in the JSON (GR-26M-178)
+### Campaign settings in the JSON
 
 ```json
 {
@@ -96,7 +97,7 @@ NOT verified against a live Editor import in this environment (no Editor here): 
 | Field | Required | Rule |
 |---|---|---|
 | campaigns[].name | yes | up to 255 characters, unique (case ignored) |
-| campaigns[].daily_budget | yes | positive number, account currency (UAH), not micros |
+| campaigns[].daily_budget | yes | positive number, account currency, not micros |
 | campaigns[].max_cpc_limit | yes | positive number, account currency; the Maximize clicks CPC limit. May exceed a small daily budget (Google allows it) |
 | campaigns[].locations | yes | non-empty list; integer = geo target id (2840 USA, 2826 UK, 2804 Ukraine) → `Location ID`; text = name → `Location`; no duplicates |
 | campaigns[].languages | yes | non-empty list of Editor language codes (`en`, `uk`, `de`, ...) |
@@ -108,4 +109,4 @@ NOT verified against a live Editor import in this environment (no Editor here): 
 
 Fixed for every new campaign (not configurable): Search type, Google Search network only (no Search Partners, no Display), daily budget, Maximize clicks, presence targeting ("people in or regularly in" the locations). In combined mode every campaign named by an ad group, keyword, negative or ad must be in `campaigns`, and every ad group named by a keyword, ad-group negative or ad must be in `ad_groups`; otherwise the converter stops, because Editor would create a missing one with its own defaults. Validation of keywords and ad text is the same as before; without `campaigns` / `ad_groups` the output is exactly as before. `--encoding utf-8-sig` or `utf-16` is available if an Editor version misreads UTF-8 without BOM. Example input: `scripts/gads/examples/editor-campaigns-test.json`.
 
-The value labels of `Targeting method` and `EU political ads` are Editor UI labels that Google's column article does not list; they are constants at the top of `gads_editor.py`. Status: **confirmed at the release import** (owner decision 13.12, GR-26M-178): no separate test import was made; the owner imports the first real file at release and the result is read back through the API. If Editor complains about these two columns, they are fixed in the release package before the import, and the Editor version used is recorded here.
+The value labels of `Targeting method` and `EU political ads` are Editor UI labels that Google's column article does not list; they are constants at the top of `gads_editor.py`. Status: **confirmed at the release import** (owner decision 13.12): no separate test import was made; the owner imports the first real file at release and the result is read back through the API. If Editor complains about these two columns, they are fixed in the release package before the import, and the Editor version used is recorded here.

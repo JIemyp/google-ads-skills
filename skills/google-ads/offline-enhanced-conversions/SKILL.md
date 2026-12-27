@@ -24,7 +24,7 @@ This skill connects real outcomes to Google Ads: which leads became customers, a
 ## Implementation
 
 > **Data in Handoff:** run the GAQL in this skill with the gads CLI (read-only), for example
-> `handoff-with GREESPI_ADS_SERVICE_ACCOUNT_JSON,GREESPI_ADS_DEVELOPER_TOKEN,GOOGLE_ADS_CUSTOMER_ID -- "${CLAUDE_PLUGIN_ROOT}/scripts/gads/gads" query --file q.sql --format csv --out result.csv`.
+> `export GOOGLE_ADS_CUSTOMER_ID="<from the client card>"; handoff-with AGENCY_ADS_SERVICE_ACCOUNT_JSON,AGENCY_ADS_DEVELOPER_TOKEN,GOOGLE_ADS_CUSTOMER_ID -- "${CLAUDE_PLUGIN_ROOT}/scripts/gads/gads" query --file q.sql --format csv --out result.csv`.
 > Credentials come only from `handoff-with`; see `google-ads-connection`. Attach results to the task as documents. Any change to the account goes through `google-ads-write`.
 
 ### What changed in 2026
@@ -87,10 +87,10 @@ Uploads contain personal data (hashed or not). In Handoff there is no route thro
 | Stage | Count as | Value |
 |---|---|---|
 | Form sent | Secondary | Small |
-| Qualified lead | Secondary | Customer value x share of qualified leads that buy |
-| Sale | The purchase is the one primary conversion for an e-commerce store like Greespi (owner decision); offline sale imports that are the same purchase are not a second primary | Actual amount |
+| Qualified lead | Primary for a service business, secondary for a shop | Customer value x share of qualified leads that buy |
+| Sale | Primary for a shop (the purchase); offline sale imports that are the same purchase are not a second primary. For a service business, secondary unless the owner makes the sale the goal instead of the lead | Actual amount |
 
-One primary conversion only: the purchase. Leads, qualified leads, form sends and add-to-cart stay secondary and never drive bidding. Don't make two stages of the same lead, or two purchase actions that count the same order, primary: that is double counting (one customer or one order counted twice).
+One primary conversion per real business goal: the purchase for a shop, the qualified lead or call for a service business. Unqualified form sends, add-to-cart and the other stages stay secondary and never drive bidding. Don't make two stages of the same lead, or two actions that count the same order, primary: that is double counting (one customer or one order counted twice).
 
 ### Check it's working
 

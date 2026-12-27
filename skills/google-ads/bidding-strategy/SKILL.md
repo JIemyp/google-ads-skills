@@ -23,7 +23,7 @@ This skill chooses and tunes Google Ads bid strategies. It matches the strategy 
 ## Implementation
 
 > **Data in Handoff:** run the GAQL in this skill with the gads CLI (read-only), for example
-> `handoff-with GREESPI_ADS_SERVICE_ACCOUNT_JSON,GREESPI_ADS_DEVELOPER_TOKEN,GOOGLE_ADS_CUSTOMER_ID -- "${CLAUDE_PLUGIN_ROOT}/scripts/gads/gads" query --file q.sql --format csv --out result.csv`.
+> `export GOOGLE_ADS_CUSTOMER_ID="<from the client card>"; handoff-with AGENCY_ADS_SERVICE_ACCOUNT_JSON,AGENCY_ADS_DEVELOPER_TOKEN,GOOGLE_ADS_CUSTOMER_ID -- "${CLAUDE_PLUGIN_ROOT}/scripts/gads/gads" query --file q.sql --format csv --out result.csv`.
 > Credentials come only from `handoff-with`; see `google-ads-connection`. Attach results to the task as documents. Any change to the account goes through `google-ads-write`.
 
 ### 1. Check the data feeding it
@@ -65,7 +65,7 @@ In Search campaigns the targets are now optional settings inside Maximize conver
 
 ### 3. Set the first target from what's happening now
 
-Use the last 30 days after removing the immature days (the last N days, N = conversion lag of the purchase action, 7 if unknown). Start at or slightly looser than the actual CPA or ROAS. Then move about 10% to 20% at a time, and wait at least two weeks plus the conversion lag between moves. A target moved by more than about 20% at once, or a strategy switch, usually restarts learning. Those are working habits, not Google limits.
+Use the last 30 days after removing the immature days (the last N days, N = conversion lag of the primary conversion action, 7 if unknown). Start at or slightly looser than the actual CPA or ROAS. Then move about 10% to 20% at a time, and wait at least two weeks plus the conversion lag between moves. A target moved by more than about 20% at once, or a strategy switch, usually restarts learning. Those are working habits, not Google limits.
 
 ```python
 def next_target_cpa(actual_cpa, goal_cpa, step=0.15):
@@ -119,7 +119,7 @@ Do not judge a strategy until learning has ended, 2 weeks plus the conversion la
 ## Best Practices
 
 - Leave it alone while it learns. Each big change starts the wait again.
-- Don't judge the immature days: the last N days, where N is the conversion lag of the purchase action (7 days if unknown). Late conversions make recent CPA look worse than it is.
+- Don't judge the immature days: the last N days, where N is the conversion lag of the primary conversion action (7 days if unknown). Late conversions make recent CPA look worse than it is.
 - Manual bid adjustments for location, time and most audiences are ignored by Smart Bidding. A device adjustment of -100% still works.
 - If spend falls after tightening a target, the target is too tight for the auction. Loosen it before you rebuild anything.
 - Enhanced CPC has been retired for Search and Display. Ignore advice that recommends it.

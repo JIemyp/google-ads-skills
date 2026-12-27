@@ -94,18 +94,18 @@ def quiet(_):
     pass
 
 
-CAMP = {"kind": "campaign_create", "ref": "c1", "name": "Search - Spirulina - US", "daily_budget": 20,
+CAMP = {"kind": "campaign_create", "ref": "c1", "name": "Search - Water Heaters - US", "daily_budget": 20,
         "bidding_strategy": "MAXIMIZE_CLICKS", "cpc_cap": 1.5, "search_partners": False, "display_network": False,
         "locations": [2840], "excluded_locations": ["geoTargetConstants/2630"], "languages": [1000],
         "eu_political_ads": False, "final_url_suffix": "utm_source=google&utm_medium=cpc",
         "start_date": "2027-01-05", "end_date": "2027-03-31"}
-AG = {"kind": "ad_group_create", "ref": "g1", "campaign_ref": "c1", "name": "Spirulina tablets", "cpc_bid": 1.2}
-KW_REF = {"kind": "keyword_add", "ad_group_ref": "g1", "text": "spirulina tablets", "match_type": "PHRASE"}
+AG = {"kind": "ad_group_create", "ref": "g1", "campaign_ref": "c1", "name": "Water heaters", "cpc_bid": 1.2}
+KW_REF = {"kind": "keyword_add", "ad_group_ref": "g1", "text": "water heaters", "match_type": "PHRASE"}
 NEG_REF = {"kind": "negative_keyword_add", "level": "campaign", "campaign_ref": "c1", "text": "free",
            "match_type": "BROAD"}
-RSA = {"kind": "rsa_create", "ad_group_ref": "g1", "final_url": "https://greespi.com/spirulina",
-       "headlines": ["Organic Spirulina", {"text": "Spirulina Tablets", "pin": "HEADLINE_1"}, "Free Shipping"],
-       "descriptions": ["Clean spirulina, lab tested.", "Order today."], "path1": "spirulina", "path2": "tablets"}
+RSA = {"kind": "rsa_create", "ad_group_ref": "g1", "final_url": "https://example.com/water-heaters",
+       "headlines": ["Water Heater Store", {"text": "Water Heaters", "pin": "HEADLINE_1"}, "Free Shipping"],
+       "descriptions": ["Electric water heaters.", "Order today."], "path1": "heaters", "path2": "electric"}
 AUD_REF = {"kind": "audience_add", "level": "ad_group", "ad_group_ref": "g1", "audience_type": "user_list",
            "audience_id": "777"}
 BUILD = [CAMP, AG, KW_REF, NEG_REF, RSA, AUD_REF]
@@ -149,14 +149,14 @@ def test_build_preview_one_atomic_validate_only_with_linked_temp_names(wctx, tmp
     assert ag.resource_name == f"customers/{CID}/adGroups/-3" and ag.campaign == camp.resource_name
     assert ag.status.name == "PAUSED" and ag.type_.name == "SEARCH_STANDARD" and ag.cpc_bid_micros == 1_200_000
     kw = mos[6].ad_group_criterion_operation.create
-    assert kw.ad_group == ag.resource_name and kw.status.name == "PAUSED" and kw.keyword.text == "spirulina tablets"
+    assert kw.ad_group == ag.resource_name and kw.status.name == "PAUSED" and kw.keyword.text == "water heaters"
     neg = mos[7].campaign_criterion_operation.create
     assert neg.campaign == camp.resource_name and neg.negative and neg.keyword.text == "free"
     ad = mos[8].ad_group_ad_operation.create
     assert ad.ad_group == ag.resource_name and ad.status.name == "PAUSED"
-    assert [t.text for t in ad.ad.responsive_search_ad.headlines][:2] == ["Organic Spirulina", "Spirulina Tablets"]
+    assert [t.text for t in ad.ad.responsive_search_ad.headlines][:2] == ["Water Heater Store", "Water Heaters"]
     assert ad.ad.responsive_search_ad.headlines[1].pinned_field.name == "HEADLINE_1"
-    assert ad.ad.final_urls == ["https://greespi.com/spirulina"] and ad.ad.responsive_search_ad.path2 == "tablets"
+    assert ad.ad.final_urls == ["https://example.com/water-heaters"] and ad.ad.responsive_search_ad.path2 == "electric"
     aud = mos[9].ad_group_criterion_operation.create
     assert aud.user_list.user_list == f"customers/{CID}/userLists/777" and aud.status.name == "PAUSED"
     text = "\n".join(out)
@@ -198,7 +198,7 @@ def test_build_execute_one_request_and_read_back_by_returned_names(wctx, tmp_pat
                        "campaign_budget.explicitly_shared": False},
             names[5]: {"ad_group.name": AG["name"], "ad_group.status": "PAUSED", "ad_group.type": "SEARCH_STANDARD",
                        "ad_group.cpc_bid_micros": 1_200_000},
-            names[6]: {"ad_group_criterion.criterion_id": 801, "ad_group_criterion.keyword.text": "spirulina tablets",
+            names[6]: {"ad_group_criterion.criterion_id": 801, "ad_group_criterion.keyword.text": "water heaters",
                        "ad_group_criterion.status": "PAUSED", "ad_group_criterion.cpc_bid_micros": 0},
             names[7]: {"campaign_criterion.criterion_id": 900, "campaign_criterion.keyword.text": "free"},
             names[8]: {"ad_group_ad.status": "PAUSED", "ad_group_ad.ad.type": "RESPONSIVE_SEARCH_AD",
@@ -248,7 +248,7 @@ def test_build_plan_shape_is_enforced():
 
 
 def test_build_limit_is_200_and_plain_limit_stays_25():
-    kws = [dict(KW_REF, text=f"spirulina {i}") for i in range(198)]
+    kws = [dict(KW_REF, text=f"water heater {i}") for i in range(198)]
     M.validate_plan({"plan_kind": "campaign_build", "operations": [CAMP, AG] + kws})  # exactly 200
     with pytest.raises(C.PlanError, match="limit for one campaign tree is 200"):
         M.validate_plan({"plan_kind": "campaign_build", "operations": [CAMP, AG] + kws + [dict(KW_REF, text="x")]})
@@ -266,7 +266,7 @@ def test_refs_must_be_defined_earlier_unique_and_of_the_right_entity():
         M.validate_plan({"plan_kind": "campaign_build", "operations": [CAMP, AG, dict(KW_REF, ad_group_ref="c1")]})
     with pytest.raises(C.PlanError, match="repeats under the same new parent"):
         M.validate_plan({"plan_kind": "campaign_build",
-                         "operations": [CAMP, AG, KW_REF, dict(KW_REF, text="Spirulina  TABLETS")]})
+                         "operations": [CAMP, AG, KW_REF, dict(KW_REF, text="Water  HEATERS")]})
     with pytest.raises(C.PlanError, match="exactly one of 'ad_group_id'"):
         M.validate_plan({"operations": [dict(KW_REF, ad_group_id="5")]})
 
@@ -297,7 +297,7 @@ def test_existing_names_are_refused_before_any_write(wctx, tmp_path, world):
     world.taken_names = {CAMP["name"]}
     with pytest.raises(C.RefusedError, match="already exists"):
         M.preview(wctx, write(tmp_path, [CAMP], plan_kind="campaign_build"), out=quiet)
-    world.taken_names = {"Search - Spirulina - US budget"}
+    world.taken_names = {"Search - Water Heaters - US budget"}
     with pytest.raises(C.RefusedError, match="budget named"):
         M.preview(wctx, write(tmp_path, [CAMP], plan_kind="campaign_build"), out=quiet)
     assert wctx.ga.mutate_calls == []
@@ -321,7 +321,7 @@ def test_ad_group_and_rsa_into_existing_campaign_in_a_changes_plan(wctx, tmp_pat
     ({"headlines": ["a", "b"]}, "3 to 15"), ({"headlines": ["x" * 31, "b", "c"]}, "31 characters"),
     ({"descriptions": ["only one"]}, "2 to 4"), ({"headlines": ["a", "A", "c"]}, "repeats"),
     ({"headlines": [{"text": "a", "pin": "HEADLINE_4"}, "b", "c"]}, "pin"), ({"path1": "x" * 16}, "path1"),
-    ({"final_url": "greespi.com"}, "final_url"), ({"path1": None}, "'path2' needs 'path1'"),
+    ({"final_url": "example.com"}, "final_url"), ({"path1": None}, "'path2' needs 'path1'"),
 ])
 def test_rsa_validation(change, needle):
     op = {k: v for k, v in {**RSA, "ad_group_ref": None, "ad_group_id": "5", **change}.items() if v is not None}
@@ -541,7 +541,7 @@ def test_build_can_set_audience_mode_at_create(wctx, tmp_path):
 # ------------------------------------------------------------------ old plans still work
 def test_old_plan_without_plan_kind_is_a_changes_plan(wctx, tmp_path):
     ops = [{"kind": "campaign_budget_amount", "campaign_id": "11", "amount": 60},
-           {"kind": "keyword_add", "ad_group_id": "5", "text": "oat bars", "match_type": "EXACT"}]
+           {"kind": "keyword_add", "ad_group_id": "5", "text": "desk lamps", "match_type": "EXACT"}]
     out = []
     M.preview(wctx, write(tmp_path, ops), out=out.append)
     text = "\n".join(out)

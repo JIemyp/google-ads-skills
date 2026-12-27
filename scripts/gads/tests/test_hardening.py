@@ -88,7 +88,7 @@ def patch_refresh(monkeypatch, exc):
 
 
 @pytest.mark.parametrize("argv", [["check"], ["query", "SELECT customer.id FROM customer"],
-                                  ["keyword-ideas", "--seed", "oat bars"], ["keyword-metrics", "--seed", "oat bars"]])
+                                  ["keyword-ideas", "--seed", "desk lamps"], ["keyword-metrics", "--seed", "desk lamps"]])
 def test_refresh_error_invalid_grant_is_explained_not_a_traceback(monkeypatch, capsys, argv):
     real_credentials(monkeypatch)  # the real credentials factory runs; only the network refresh raises
     patch_refresh(monkeypatch, auth_exc.RefreshError("invalid_grant: Token has been expired or revoked.",
@@ -123,8 +123,8 @@ def test_network_failure_while_building_client_is_plain(monkeypatch, capsys):
 
 def test_bad_service_account_key_is_plain_exit_2(monkeypatch, capsys):
     monkeypatch.setattr(gclient.oauth2, "get_credentials", ORIG_GET_CREDENTIALS)
-    monkeypatch.setenv("GREESPI_ADS_SERVICE_ACCOUNT_JSON", SA_JSON)  # real parser rejects the FAKE-KEY private key
-    monkeypatch.setenv("GREESPI_ADS_DEVELOPER_TOKEN", "dev-token-FAKE")
+    monkeypatch.setenv("AGENCY_ADS_SERVICE_ACCOUNT_JSON", SA_JSON)  # real parser rejects the FAKE-KEY private key
+    monkeypatch.setenv("AGENCY_ADS_DEVELOPER_TOKEN", "dev-token-FAKE")
     monkeypatch.setenv("GOOGLE_ADS_CUSTOMER_ID", "123-456-7890")
     assert gads.main(["check"]) == 2
     err = capsys.readouterr().err
@@ -189,7 +189,7 @@ def test_ambiguous_mutate_failure_is_state_unknown_exit_4_never_retried(cli, ctx
 
 
 def test_read_back_failure_after_success_is_state_unknown_with_created_resources(cli, ctx, tmp_path, state, capsys):
-    op = {"kind": "keyword_add", "ad_group_id": "5", "text": "oat bars", "match_type": "EXACT", "cpc_bid": 0.5}
+    op = {"kind": "keyword_add", "ad_group_id": "5", "text": "desk lamps", "match_type": "EXACT", "cpc_bid": 0.5}
     path = write_plan(tmp_path, [op])
     h = approved(ctx, path)
     ctx.ga.resources = ["customers/1234567890/adGroupCriteria/5~901"]
@@ -411,11 +411,11 @@ def test_budget_query_selects_period_and_non_daily_is_refused(ctx, tmp_path, sta
 
 
 # ------------------------------------------------------------------ 7. keyword duplicates, case-insensitive, in Python
-KW = {"kind": "keyword_add", "ad_group_id": "5", "text": "oat bars", "match_type": "EXACT", "cpc_bid": 0.5}
+KW = {"kind": "keyword_add", "ad_group_id": "5", "text": "desk lamps", "match_type": "EXACT", "cpc_bid": 0.5}
 
 
 def test_keyword_duplicate_ignores_case_and_spacing(ctx, tmp_path, state):
-    state.kw("Oat   BARS", MATCH.EXACT, CRITERION_STATUS.PAUSED)
+    state.kw("Desk   LAMPS", MATCH.EXACT, CRITERION_STATUS.PAUSED)
     with pytest.raises(C.RefusedError) as e:
         M.preview(ctx, write_plan(tmp_path, [KW]), out=noprint)
     assert "already exists" in str(e.value)
@@ -424,8 +424,8 @@ def test_keyword_duplicate_ignores_case_and_spacing(ctx, tmp_path, state):
 
 
 def test_keyword_other_match_type_and_removed_do_not_block(ctx, tmp_path, state):
-    state.kw("oat bars", MATCH.PHRASE)
-    state.kw("oat bars", MATCH.EXACT, CRITERION_STATUS.REMOVED)
+    state.kw("desk lamps", MATCH.PHRASE)
+    state.kw("desk lamps", MATCH.EXACT, CRITERION_STATUS.REMOVED)
     M.preview(ctx, write_plan(tmp_path, [KW]), out=noprint)
 
 
@@ -444,7 +444,7 @@ def test_keyword_add_read_back_detects_wrong_status_and_bid(ctx, tmp_path, state
     h = approved(ctx, path)
 
     def wrong(ops):
-        state.kw("OAT BARS", MATCH.EXACT, CRITERION_STATUS.ENABLED, 900_000)  # stored in another case, enabled, other bid
+        state.kw("DESK LAMPS", MATCH.EXACT, CRITERION_STATUS.ENABLED, 900_000)  # stored in another case, enabled, other bid
     ctx.ga.on_mutate = wrong
     out = []
     assert M.execute(ctx, path, h, out=out.append) is False
@@ -537,7 +537,7 @@ def test_pause_has_no_enable_impact_and_other_enables_show_it(ctx, tmp_path, sta
     out = []
     M.preview(ctx, write_plan(tmp_path, [STATUS_PAUSE]), out=out.append)
     assert "ENABLE impact" not in "\n".join(out)
-    kid = state.kw("oat bars", MATCH.EXACT, CRITERION_STATUS.PAUSED)
+    kid = state.kw("desk lamps", MATCH.EXACT, CRITERION_STATUS.PAUSED)
     ops = [{"kind": "ad_group_status", "ad_group_id": "5", "status": "ENABLED"},
            {"kind": "keyword_status", "ad_group_id": "5", "criterion_id": str(kid), "status": "ENABLED"},
            {"kind": "ad_status", "ad_group_id": "5", "ad_id": "77", "status": "ENABLED"}]
@@ -625,7 +625,7 @@ def test_metrics_default_batch_is_1000_and_configurable(planner, tmp_path):
 @pytest.mark.parametrize("given", ["2840", "geoTargetConstants/2840"])
 def test_geo_and_language_accept_with_or_without_prefix(planner, capsys, tmp_path, given):
     lang = given.replace("geoTargetConstants/2840", "languageConstants/1000").replace("2840", "1000")
-    assert gads.main(["keyword-ideas", "--seed", "oat bars", "--geo", given, "--language", lang, "--sleep", "0",
+    assert gads.main(["keyword-ideas", "--seed", "desk lamps", "--geo", given, "--language", lang, "--sleep", "0",
                       "--out", str(tmp_path / "i.csv")]) == 0
     req = planner.requests[0]
     assert list(req.geo_target_constants) == ["geoTargetConstants/2840"] and req.language == "languageConstants/1000"
@@ -633,7 +633,7 @@ def test_geo_and_language_accept_with_or_without_prefix(planner, capsys, tmp_pat
 
 
 def test_no_language_says_all_languages_and_bad_ids_are_config_errors(planner, capsys, tmp_path):
-    assert gads.main(["keyword-metrics", "--seed", "oat bars", "--out", str(tmp_path / "x.csv")]) == 0
+    assert gads.main(["keyword-metrics", "--seed", "desk lamps", "--out", str(tmp_path / "x.csv")]) == 0
     assert "ALL LANGUAGES" in capsys.readouterr().err
     assert gads.main(["keyword-metrics", "--seed", "a", "--geo", "usa"]) == 1
     assert "CONFIG" in capsys.readouterr().err

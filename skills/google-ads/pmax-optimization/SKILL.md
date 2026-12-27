@@ -79,7 +79,7 @@ flowchart TD
 ## Implementation
 
 > **Data in Handoff:** run the GAQL in this skill with the gads CLI (read-only), for example
-> `handoff-with GREESPI_ADS_SERVICE_ACCOUNT_JSON,GREESPI_ADS_DEVELOPER_TOKEN,GOOGLE_ADS_CUSTOMER_ID -- "${CLAUDE_PLUGIN_ROOT}/scripts/gads/gads" query --file q.sql --format csv --out result.csv`.
+> `export GOOGLE_ADS_CUSTOMER_ID="<from the client card>"; handoff-with AGENCY_ADS_SERVICE_ACCOUNT_JSON,AGENCY_ADS_DEVELOPER_TOKEN,GOOGLE_ADS_CUSTOMER_ID -- "${CLAUDE_PLUGIN_ROOT}/scripts/gads/gads" query --file q.sql --format csv --out result.csv`.
 > Credentials come only from `handoff-with`; see `google-ads-connection`. Attach results to the task as documents. Any change to the account goes through `google-ads-write`.
 
 ### 1. Campaign settings
@@ -196,7 +196,7 @@ These are questions to test and findings to look at, not verdicts. None has an i
 | Loss against break-even | ROAS below 1 / contribution margin counts as loss-making only with at least 10 mature results; otherwise review |
 | Ad strength | A Poor or Average rating on a spending asset group is worth fixing, not a reason to pause |
 
-Treat the last N days of the period as immature (N = conversion lag of the purchase action, 7 days if unknown) and label verdicts provisional. The search categories report groups queries and may omit some terms; use the Performance Max search terms query for individual queries, and note the channel split is partial.
+Treat the last N days of the period as immature (N = conversion lag of the primary conversion action, 7 days if unknown) and label verdicts provisional. The search categories report groups queries and may omit some terms; use the Performance Max search terms query for individual queries, and note the channel split is partial.
 
 ## Best Practices
 

@@ -12,7 +12,7 @@ description: >-
 
 The Remarketing Strategy skill designs and implements cross-channel remarketing architectures that re-engage users at every stage of the conversion funnel. Remarketing is consistently the highest-ROI tactic in digital advertising because it targets users who have already demonstrated interest. This skill transforms basic "show ads to past visitors" approaches into sophisticated, funnel-aware remarketing systems with sequential messaging, frequency controls, and cross-device orchestration.
 
-The skill segments audiences by funnel position and engagement depth: top-of-funnel visitors (single-page sessions), mid-funnel engagers (multi-page sessions, content consumers), bottom-of-funnel prospects (cart abandoners, form starters, pricing page viewers), and post-conversion customers (for upsell and retention). Each segment receives tailored messaging that matches their relationship with the brand, from awareness reinforcement to value-led conversion reminders (positive framing, no fear, no urgency or scarcity pressure; copy must pass `compliance-scan`).
+The skill segments audiences by funnel position and engagement depth: top-of-funnel visitors (single-page sessions), mid-funnel engagers (multi-page sessions, content consumers), bottom-of-funnel prospects (cart abandoners, form starters, pricing page viewers), and post-conversion customers (for upsell and retention). Each segment receives tailored messaging that matches their relationship with the brand, from awareness reinforcement to value-led conversion reminders (positive framing, no fear, no urgency or scarcity pressure; only claims confirmed by the client's site, card or the owner).
 
 Cross-channel execution spans Display remarketing, YouTube remarketing, RLSA (Remarketing Lists for Search Ads), dynamic remarketing with product-specific creative, and customer journey mapping across devices. The skill implements frequency capping to prevent ad fatigue, membership duration optimization to balance reach and relevance, and sequential messaging chains that progressively move users toward conversion. It also manages negative audience layering to prevent redundant messaging and wasted impressions.
 
@@ -220,9 +220,9 @@ function configureDynamic(customerId) {
       offerOverlay: { layout: 'product_with_promo_badge', bestFor: 'cart_abandoners_with_offer' }
     },
     responsiveDisplayAds: {
-      headlines: ['Come Back for {product_name}', 'Still Interested?', 'Made for Your Daily Routine'],
-      descriptions: ['Pick up where you left off.', 'Whole food, one simple daily habit.'],
-      promotionText: 'Delivery worldwide'
+      headlines: ['Come Back for {product_name}', 'Still Interested?', 'Picked for Your Home'],
+      descriptions: ['Pick up where you left off.', 'Home goods, simple ordering.'],
+      promotionText: 'Delivery available'
     }
   };
 }
@@ -271,7 +271,7 @@ function buildExclusionMatrix() {
 8. Create separate remarketing campaigns for each funnel stage with dedicated budgets
 9. Refresh remarketing creative every 4-6 weeks to combat ad fatigue
 10. Use cross-device remarketing (signed-in users) to maintain message continuity across devices
-11. Remarketing copy follows the same rules as `ad-copy-generation`: positive framing, no fear, no urgency or scarcity pressure, no discount as the main hook, and a pass through `compliance-scan` before any text is proposed
+11. Remarketing copy follows the same rules as `ad-copy-generation`: positive framing, no fear, no urgency or scarcity pressure, no discount as the main hook, only claims confirmed by the client's site, card or the owner, and `compliance-scan` only if it is attached
 
 ## Platform Compatibility
 

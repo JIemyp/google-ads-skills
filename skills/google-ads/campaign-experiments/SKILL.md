@@ -22,7 +22,7 @@ This skill plans Google Ads experiments and reads their results. It turns an ide
 ## Implementation
 
 > **Data in Handoff:** run the GAQL in this skill with the gads CLI (read-only), for example
-> `handoff-with GREESPI_ADS_SERVICE_ACCOUNT_JSON,GREESPI_ADS_DEVELOPER_TOKEN,GOOGLE_ADS_CUSTOMER_ID -- "${CLAUDE_PLUGIN_ROOT}/scripts/gads/gads" query --file q.sql --format csv --out result.csv`.
+> `export GOOGLE_ADS_CUSTOMER_ID="<from the client card>"; handoff-with AGENCY_ADS_SERVICE_ACCOUNT_JSON,AGENCY_ADS_DEVELOPER_TOKEN,GOOGLE_ADS_CUSTOMER_ID -- "${CLAUDE_PLUGIN_ROOT}/scripts/gads/gads" query --file q.sql --format csv --out result.csv`.
 > Credentials come only from `handoff-with`; see `google-ads-connection`. Attach results to the task as documents. Any change to the account goes through `google-ads-write`.
 
 ### 1. Write the test down first
@@ -69,7 +69,7 @@ Dynamic Search Ads are due to move to AI Max automatically. Google [delayed that
 
 - Don't edit either side during the test. If something urgent has to change, change both.
 - Avoid sales, holidays and site launches.
-- Leave out the learning weeks and the immature days (the last N days, N = conversion lag of the purchase action, 7 if unknown).
+- Leave out the learning weeks and the immature days (the last N days, N = conversion lag of the primary conversion action, 7 if unknown).
 
 ### 5. Read it
 

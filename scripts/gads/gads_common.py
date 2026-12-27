@@ -16,20 +16,21 @@ import tempfile
 import time
 
 # ---------------------------------------------------------------------------
-# CONFIG BLOCK: the only place that names the secrets (Greespi account).
+# CONFIG BLOCK: the only place that names the secrets (agency service account).
+# The account ID is not a stored secret: it is the current client's ID from the client card.
 # Default form:
-#   handoff-with GREESPI_ADS_SERVICE_ACCOUNT_JSON,GREESPI_ADS_DEVELOPER_TOKEN,GOOGLE_ADS_CUSTOMER_ID -- gads ...
-# Route choice is deterministic: GREESPI_ADS_SERVICE_ACCOUNT_JSON present -> service account, else OAuth.
+#   export GOOGLE_ADS_CUSTOMER_ID="<from the client card>"; handoff-with AGENCY_ADS_SERVICE_ACCOUNT_JSON,AGENCY_ADS_DEVELOPER_TOKEN,GOOGLE_ADS_CUSTOMER_ID -- gads ...
+# Route choice is deterministic: AGENCY_ADS_SERVICE_ACCOUNT_JSON present -> service account, else OAuth.
 # ---------------------------------------------------------------------------
-SERVICE_ACCOUNT_ENV = "GREESPI_ADS_SERVICE_ACCOUNT_JSON"   # JSON CONTENT, not a path
-DEVELOPER_TOKEN_ENV = "GREESPI_ADS_DEVELOPER_TOKEN"
+SERVICE_ACCOUNT_ENV = "AGENCY_ADS_SERVICE_ACCOUNT_JSON"   # JSON CONTENT, not a path
+DEVELOPER_TOKEN_ENV = "AGENCY_ADS_DEVELOPER_TOKEN"
 OAUTH_ENV = {
-    "client_id": "GREESPI_ADS_OAUTH_CLIENT_ID",
-    "client_secret": "GREESPI_ADS_OAUTH_CLIENT_SECRET",
-    "refresh_token": "GREESPI_ADS_REFRESH_TOKEN",
+    "client_id": "AGENCY_ADS_OAUTH_CLIENT_ID",
+    "client_secret": "AGENCY_ADS_OAUTH_CLIENT_SECRET",
+    "refresh_token": "AGENCY_ADS_REFRESH_TOKEN",
 }
 CUSTOMER_ID_ENV = "GOOGLE_ADS_CUSTOMER_ID"          # the account, 10 digits, dashes allowed
-LOGIN_CUSTOMER_ID_ENV = "GREESPI_ADS_LOGIN_CUSTOMER_ID"  # optional, department-owned; absent = direct access. The company-wide GOOGLE_ADS_LOGIN_CUSTOMER_ID is ignored: it leaks into every run and breaks the direct service-account route (USER_PERMISSION_DENIED, test GR-26M-159).
+LOGIN_CUSTOMER_ID_ENV = "AGENCY_ADS_LOGIN_CUSTOMER_ID"  # optional, for client accounts under a manager account; absent = direct access. The company-wide GOOGLE_ADS_LOGIN_CUSTOMER_ID is ignored: it leaks into every run and breaks the direct service-account route (USER_PERMISSION_DENIED).
 ROUTE_SA, ROUTE_OAUTH = "service_account", "oauth"
 # ---------------------------------------------------------------------------
 
